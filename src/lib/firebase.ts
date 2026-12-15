@@ -134,7 +134,7 @@ function mapFirebaseMessage(
   }
   if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
     const target = path ? ` (${path})` : '';
-    return `Permission denied${target}. Your account role does not authorize this ${operationType ?? 'database'} operation.`;
+    return `Unable to complete ${operationType ?? 'database'} operation${target} due to database security rule rejection (permission denied). This may be caused by organization/role permissions, record state rules, or field validation constraints.`;
   }
   if (lower.includes('the client is offline') || lower.includes('unavailable') || lower.includes('network-request-failed')) {
     return 'Network connection to the database failed. Check your internet connection and retry.';

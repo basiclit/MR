@@ -34,7 +34,10 @@ service cloud.firestore {
 
     // Bootstrapped initial institutional administrator (verified email only)
     function isBootstrappedAdmin() {
-      return isSignedIn() && request.auth.token.email.lower() == 'kaif.manzoor@tetr.org';
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'kaif.manzoor@tetr.org';
     }
 
     function hasUserDoc() {
@@ -82,6 +85,12 @@ service cloud.firestore {
       return listVal is list &&
         listVal.size() <= 50 &&
         (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 128));
+    }
+
+    function isValidBoundedStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= maxItems &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= maxItemLen));
     }
 
     // -------------------------------------------------------------------------
@@ -183,29 +192,37 @@ service cloud.firestore {
 
     function isValidAuditLog(data, logId) {
       return data.keys().hasAll(['id', 'organizationId', 'entityType', 'entityId', 'action', 'actorUserId', 'timestamp', 'summary']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'entityType', 'entityId', 'action', 'actorUserId', 'timestamp', 'summary']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'entityType', 'entityId', 'action', 'actorUserId', 'timestamp', 'summary', 'previousSummary', 'updatedSummary']) &&
         data.id == logId &&
         isValidId(data.id) &&
         isValidId(data.organizationId) &&
         data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64 &&
         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
-        data.action in ['CREATE', 'UPDATE', 'ARCHIVE', 'RESTORE', 'DUPLICATE_OVERRIDE', 'ASSIGNMENT_CHANGE', 'STATUS_CHANGE', 'FINANCE_CHANGE', 'ROLE_CHANGE', 'IMPORT', 'EXPORT', 'AUTH_EVENT'] &&
+        data.action in ['CREATE', 'UPDATE', 'ARCHIVE', 'RESTORE', 'DUPLICATE_OVERRIDE', 'ASSIGNMENT_CHANGE', 'STATUS_CHANGE', 'FINANCE_CHANGE', 'ROLE_CHANGE', 'RELATIONSHIP_CHANGE', 'STARTER_CONFIG', 'IMPORT', 'EXPORT', 'AUTH_EVENT'] &&
         data.actorUserId == request.auth.uid &&
         data.timestamp is timestamp &&
-        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500;
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        (!('previousSummary' in data) || (data.previousSummary is string && data.previousSummary.size() <= 300)) &&
+        (!('updatedSummary' in data) || (data.updatedSummary is string && data.updatedSummary.size() <= 300));
     }
 
     function isValidFacultyTaxonomy(data, optionId) {
       return data.keys().hasAll(['id', 'organizationId', 'category', 'label', 'sortOrder', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'category', 'label', 'description', 'sortOrder', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'category', 'label', 'code', 'description', 'sortOrder', 'aliases', 'parentOptionIds', 'normalizedLabel', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
         data.id == optionId &&
         isValidId(data.id) &&
         isValidId(data.organizationId) &&
-        data.category in ['industry', 'tier', 'facultyType', 'focusArea', 'speciality', 'leadSource'] &&
+        data.category in ['salutation', 'industry', 'tier', 'facultyType', 'focusArea', 'speciality', 'leadSource'] &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
         data.sortOrder is number &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('parentOptionIds' in data) || isValidBoundedStringList(data.parentOptionIds, 15, 128)) &&
+        (!('normalizedLabel' in data) || (data.normalizedLabel is string && data.normalizedLabel.size() <= 120)) &&
         data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         isValidId(data.createdBy) &&
@@ -214,7 +231,7 @@ service cloud.firestore {
 
     function isValidFacultyRecord(data, facultyId) {
       return data.keys().hasAll(['id', 'organizationId', 'referenceCode', 'fullName', 'status', 'focusAreaIds', 'specialityIds', 'engagementCount', 'searchTokens', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'referenceCode', 'salutation', 'fullName', 'photoUrl', 'biography', 'currentDesignation', 'currentCompany', 'websiteDesignation', 'websiteCompany', 'linkedinUrl', 'industryId', 'email', 'secondaryEmail', 'phoneCountryCode', 'phoneNumber', 'alternatePhoneCountryCode', 'alternatePhoneNumber', 'individualLocation', 'city', 'state', 'country', 'tierId', 'facultyTypeId', 'focusAreaIds', 'specialityIds', 'leadSourceId', 'notes', 'status', 'engagementCount', 'archivedAt', 'archivedBy', 'duplicateOverrideReason', 'importBatchId', 'sourceRecordRef', 'sourceWorksheet', 'normalizedFullName', 'normalizedEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'searchTokens', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'referenceCode', 'salutation', 'fullName', 'photoUrl', 'biography', 'currentDesignation', 'currentCompany', 'websiteDesignation', 'websiteCompany', 'linkedinUrl', 'industryId', 'email', 'secondaryEmail', 'phoneCountryCode', 'phoneNumber', 'alternatePhoneCountryCode', 'alternatePhoneNumber', 'individualLocation', 'city', 'state', 'country', 'tierId', 'facultyTypeId', 'focusAreaIds', 'specialityIds', 'leadSourceId', 'notes', 'status', 'engagementCount', 'archivedAt', 'archivedBy', 'duplicateOverrideReason', 'importBatchId', 'sourceRecordRef', 'sourceWorksheet', 'normalizedFullName', 'normalizedEmail', 'normalizedSecondaryEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'normalizedAlternatePhone', 'searchTokens', 'schemaVersion', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
         data.id == facultyId &&
         isValidId(data.id) &&
         isValidId(data.organizationId) &&
@@ -255,9 +272,12 @@ service cloud.firestore {
         (!('sourceWorksheet' in data) || (data.sourceWorksheet is string && data.sourceWorksheet.size() <= 128)) &&
         (!('normalizedFullName' in data) || (data.normalizedFullName is string && data.normalizedFullName.size() <= 160)) &&
         (!('normalizedEmail' in data) || (data.normalizedEmail is string && data.normalizedEmail.size() <= 254)) &&
+        (!('normalizedSecondaryEmail' in data) || (data.normalizedSecondaryEmail is string && data.normalizedSecondaryEmail.size() <= 254)) &&
         (!('normalizedLinkedinUrl' in data) || (data.normalizedLinkedinUrl is string && data.normalizedLinkedinUrl.size() <= 512)) &&
         (!('normalizedPhone' in data) || (data.normalizedPhone is string && data.normalizedPhone.size() <= 40)) &&
+        (!('normalizedAlternatePhone' in data) || (data.normalizedAlternatePhone is string && data.normalizedAlternatePhone.size() <= 40)) &&
         data.searchTokens is list && data.searchTokens.size() <= 40 &&
+        (!('schemaVersion' in data) || (data.schemaVersion is number && data.schemaVersion >= 1 && data.schemaVersion <= 1000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         isValidId(data.createdBy) &&
@@ -311,18 +331,230 @@ service cloud.firestore {
         isValidId(data.updatedBy);
     }
 
-    function isValidMasterDataRecord(data, docId) {
+    function isValidMasterEntity(data, docId) {
       return data.keys().hasAll(['id', 'organizationId', 'name', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
-        data.keys().hasOnly(['id', 'organizationId', 'name', 'code', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'name', 'code', 'description', 'country', 'defaultCurrency', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
         data.id == docId &&
         isValidId(data.id) &&
         isValidId(data.organizationId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+        (!('country' in data) || (data.country is string && data.country.size() <= 120)) &&
+        (!('defaultCurrency' in data) || (data.defaultCurrency is string && data.defaultCurrency.size() <= 12)) &&
+        (!('sortOrder' in data) || data.sortOrder is number) &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedName' in data) || (data.normalizedName is string && data.normalizedName.size() <= 200)) &&
         data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterProgram(data, docId) {
+      return data.keys().hasAll(['id', 'organizationId', 'name', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'name', 'code', 'entityIds', 'primaryEntityId', 'description', 'startDate', 'endDate', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        (!('entityIds' in data) || isValidBoundedStringList(data.entityIds, 20, 128)) &&
+        (!('primaryEntityId' in data) || (data.primaryEntityId is string && data.primaryEntityId.size() <= 128)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+        (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 32)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32)) &&
+        (!('sortOrder' in data) || data.sortOrder is number) &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedName' in data) || (data.normalizedName is string && data.normalizedName.size() <= 200)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterCohort(data, docId) {
+      return data.keys().hasAll(['id', 'organizationId', 'name', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'name', 'code', 'programId', 'entityId', 'locationId', 'locationLabel', 'startDate', 'endDate', 'description', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        (!('programId' in data) || (data.programId is string && data.programId.size() <= 128)) &&
+        (!('entityId' in data) || (data.entityId is string && data.entityId.size() <= 128)) &&
+        (!('locationId' in data) || (data.locationId is string && data.locationId.size() <= 128)) &&
+        (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 160)) &&
+        (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 32)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+        (!('sortOrder' in data) || data.sortOrder is number) &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedName' in data) || (data.normalizedName is string && data.normalizedName.size() <= 200)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterTerm(data, docId) {
+      return data.keys().hasAll(['id', 'organizationId', 'name', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'name', 'code', 'cohortIds', 'primaryCohortId', 'locationId', 'locationLabel', 'startDate', 'endDate', 'description', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        (!('cohortIds' in data) || isValidBoundedStringList(data.cohortIds, 30, 128)) &&
+        (!('primaryCohortId' in data) || (data.primaryCohortId is string && data.primaryCohortId.size() <= 128)) &&
+        (!('locationId' in data) || (data.locationId is string && data.locationId.size() <= 128)) &&
+        (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 160)) &&
+        (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 32)) &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 32)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+        (!('sortOrder' in data) || data.sortOrder is number) &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedName' in data) || (data.normalizedName is string && data.normalizedName.size() <= 200)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterEngagementOption(data, optionId) {
+      return data.keys().hasAll(['id', 'organizationId', 'category', 'label', 'isSystem', 'sortOrder', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'category', 'label', 'code', 'description', 'country', 'systemCode', 'isSystem', 'sortOrder', 'aliases', 'normalizedLabel', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == optionId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.category in ['engagementType', 'engagementCategory', 'sessionFormat', 'deliveryMode', 'engagementLeadSource', 'partnerOrganization', 'taskCategory'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 140 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        (!('country' in data) || (data.country is string && data.country.size() <= 120)) &&
+        (!('systemCode' in data) || (data.systemCode is string && data.systemCode.size() <= 64)) &&
+        data.isSystem is bool &&
+        data.sortOrder is number &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedLabel' in data) || (data.normalizedLabel is string && data.normalizedLabel.size() <= 140)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterLocation(data, locationId) {
+      return data.keys().hasAll(['id', 'organizationId', 'name', 'country', 'countryCode', 'timeZone', 'sortOrder', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'name', 'code', 'country', 'countryCode', 'state', 'city', 'address', 'timeZone', 'locationType', 'description', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == locationId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        data.country is string && data.country.size() >= 1 && data.country.size() <= 120 &&
+        data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8 &&
+        (!('state' in data) || (data.state is string && data.state.size() <= 120)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 120)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        data.timeZone is string && data.timeZone.size() >= 2 && data.timeZone.size() <= 80 &&
+        (!('locationType' in data) || data.locationType in ['Campus', 'Executive Hub', 'Partner Venue', 'Virtual Hub']) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.sortOrder is number &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedName' in data) || (data.normalizedName is string && data.normalizedName.size() <= 160)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterFinanceConfig(data, configId) {
+      return data.keys().hasAll(['id', 'organizationId', 'category', 'label', 'sortOrder', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'category', 'label', 'code', 'description', 'symbol', 'decimalPlaces', 'operatingRegion', 'isDefault', 'systemRuleType', 'daysOffset', 'triggerEvent', 'entityId', 'defaultCurrencyCode', 'defaultPaymentTermId', 'sortOrder', 'aliases', 'normalizedKey', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == configId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.category in ['currency', 'paymentTerm', 'expenseCategory', 'paymentMethod', 'financialDocCategory', 'entityFinanceDefault'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 140 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 64)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        (!('symbol' in data) || (data.symbol is string && data.symbol.size() <= 12)) &&
+        (!('decimalPlaces' in data) || (data.decimalPlaces is number && data.decimalPlaces >= 0 && data.decimalPlaces <= 4)) &&
+        (!('operatingRegion' in data) || (data.operatingRegion is string && data.operatingRegion.size() <= 120)) &&
+        (!('isDefault' in data) || data.isDefault is bool) &&
+        (!('systemRuleType' in data) || data.systemRuleType in ['UPON_RECEIPT', 'NET_DAYS', 'MILESTONE_BASED', 'CUSTOM']) &&
+        (!('daysOffset' in data) || (data.daysOffset is number && data.daysOffset >= 0 && data.daysOffset <= 365)) &&
+        (!('triggerEvent' in data) || data.triggerEvent in ['AFTER_INVOICE_RECEIPT', 'AFTER_SESSION_COMPLETION', 'ON_LOE_SIGNATURE', 'UPON_RECEIPT']) &&
+        (!('entityId' in data) || (data.entityId is string && data.entityId.size() <= 128)) &&
+        (!('defaultCurrencyCode' in data) || (data.defaultCurrencyCode is string && data.defaultCurrencyCode.size() <= 12)) &&
+        (!('defaultPaymentTermId' in data) || (data.defaultPaymentTermId is string && data.defaultPaymentTermId.size() <= 128)) &&
+        data.sortOrder is number &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedKey' in data) || (data.normalizedKey is string && data.normalizedKey.size() <= 160)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterWorkflowStatus(data, statusId) {
+      return data.keys().hasAll(['id', 'organizationId', 'group', 'systemCode', 'label', 'sortOrder', 'colorToken', 'isSystem', 'isTerminal', 'active', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'group', 'systemCode', 'label', 'description', 'sortOrder', 'colorToken', 'isSystem', 'isTerminal', 'aliases', 'normalizedLabel', 'active', 'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
+        data.id == statusId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.group in ['leadStage', 'engagementStatus', 'sessionStatus', 'contractStatus', 'invoiceStatus', 'paymentStatus', 'feedbackStatus', 'taskStatus'] &&
+        data.systemCode is string && data.systemCode.size() >= 1 && data.systemCode.size() <= 64 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        data.sortOrder is number &&
+        data.colorToken in ['neutral', 'info', 'success', 'warning', 'danger'] &&
+        data.isSystem is bool &&
+        data.isTerminal is bool &&
+        (!('aliases' in data) || isValidBoundedStringList(data.aliases, 15, 120)) &&
+        (!('normalizedLabel' in data) || (data.normalizedLabel is string && data.normalizedLabel.size() <= 120)) &&
+        data.active is bool &&
+        (!('archivedAt' in data) || data.archivedAt is timestamp) &&
+        (!('archivedBy' in data) || isValidId(data.archivedBy)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy);
+    }
+
+    function isValidMasterDataLock(data, lockId) {
+      return data.keys().hasAll(['id', 'organizationId', 'domain', 'scopeKey', 'normalizedKey', 'ownerDocId', 'active', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'domain', 'scopeKey', 'normalizedKey', 'ownerDocId', 'active', 'updatedAt', 'updatedBy']) &&
+        data.id == lockId &&
+        isValidId(data.id) &&
+        isValidId(data.organizationId) &&
+        data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 64 &&
+        data.scopeKey is string && data.scopeKey.size() >= 1 && data.scopeKey.size() <= 128 &&
+        data.normalizedKey is string && data.normalizedKey.size() >= 1 && data.normalizedKey.size() <= 200 &&
+        isValidId(data.ownerDocId) &&
+        data.active is bool &&
+        data.updatedAt is timestamp &&
         isValidId(data.updatedBy);
     }
 
@@ -769,69 +1001,77 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Master Data Collections (Org Read / Admin Write)
+    // Phase 2C Centralized Master Data Collections (Org Read / Admin Write)
     // -------------------------------------------------------------------------
     match /entities/{entityId} {
-      allow get: if isValidId(entityId) && isActiveInOrg(existing().organizationId);
+      allow get: if isValidId(entityId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
       allow list: if isActiveInOrg(existing().organizationId);
-      allow create: if isSignedIn() && isValidId(entityId) && isValidMasterDataRecord(incoming(), entityId) &&
+      allow create: if isSignedIn() && isValidId(entityId) && isValidMasterEntity(incoming(), entityId) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time &&
         incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(incoming().organizationId);
-      allow update: if isSignedIn() && isValidId(entityId) && isValidMasterDataRecord(incoming(), entityId) &&
+      allow update: if isSignedIn() && isValidId(entityId) && isValidMasterEntity(incoming(), entityId) &&
         incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
         incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
         incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(existing().organizationId) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'active', 'updatedAt', 'updatedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'country', 'defaultCurrency', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
     match /programs/{programId} {
-      allow get: if isValidId(programId) && isActiveInOrg(existing().organizationId);
+      allow get: if isValidId(programId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
       allow list: if isActiveInOrg(existing().organizationId);
-      allow create: if isSignedIn() && isValidId(programId) && isValidMasterDataRecord(incoming(), programId) &&
+      allow create: if isSignedIn() && isValidId(programId) && isValidMasterProgram(incoming(), programId) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time &&
         incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(incoming().organizationId);
-      allow update: if isSignedIn() && isValidId(programId) && isValidMasterDataRecord(incoming(), programId) &&
+      allow update: if isSignedIn() && isValidId(programId) && isValidMasterProgram(incoming(), programId) &&
         incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
         incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
         incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(existing().organizationId) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'active', 'updatedAt', 'updatedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'entityIds', 'primaryEntityId', 'description', 'startDate', 'endDate', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
     match /cohorts/{cohortId} {
-      allow get: if isValidId(cohortId) && isActiveInOrg(existing().organizationId);
+      allow get: if isValidId(cohortId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
       allow list: if isActiveInOrg(existing().organizationId);
-      allow create: if isSignedIn() && isValidId(cohortId) && isValidMasterDataRecord(incoming(), cohortId) &&
+      allow create: if isSignedIn() && isValidId(cohortId) && isValidMasterCohort(incoming(), cohortId) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time &&
         incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(incoming().organizationId);
-      allow update: if isSignedIn() && isValidId(cohortId) && isValidMasterDataRecord(incoming(), cohortId) &&
+      allow update: if isSignedIn() && isValidId(cohortId) && isValidMasterCohort(incoming(), cohortId) &&
         incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
         incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
         incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(existing().organizationId) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'active', 'updatedAt', 'updatedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'programId', 'entityId', 'locationId', 'locationLabel', 'startDate', 'endDate', 'description', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
     match /terms/{termId} {
-      allow get: if isValidId(termId) && isActiveInOrg(existing().organizationId);
+      allow get: if isValidId(termId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
       allow list: if isActiveInOrg(existing().organizationId);
-      allow create: if isSignedIn() && isValidId(termId) && isValidMasterDataRecord(incoming(), termId) &&
+      allow create: if isSignedIn() && isValidId(termId) && isValidMasterTerm(incoming(), termId) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time &&
         incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(incoming().organizationId);
-      allow update: if isSignedIn() && isValidId(termId) && isValidMasterDataRecord(incoming(), termId) &&
+      allow update: if isSignedIn() && isValidId(termId) && isValidMasterTerm(incoming(), termId) &&
         incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
         incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
         incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(existing().organizationId) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'active', 'updatedAt', 'updatedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'cohortIds', 'primaryCohortId', 'locationId', 'locationLabel', 'startDate', 'endDate', 'description', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
@@ -850,7 +1090,106 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
         incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
         isOrgAdmin(existing().organizationId) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'description', 'sortOrder', 'active', 'updatedAt', 'updatedBy']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'code', 'description', 'sortOrder', 'aliases', 'parentOptionIds', 'normalizedLabel', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    match /masterEngagementOptions/{optionId} {
+      allow get: if isValidId(optionId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
+      allow list: if isActiveInOrg(existing().organizationId);
+      allow create: if isSignedIn() && isValidId(optionId) && isValidMasterEngagementOption(incoming(), optionId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(incoming().organizationId);
+      allow update: if isSignedIn() && isValidId(optionId) && isValidMasterEngagementOption(incoming(), optionId) &&
+        incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
+        incoming().category == existing().category &&
+        incoming().isSystem == existing().isSystem &&
+        (!('systemCode' in existing()) || ('systemCode' in incoming() && incoming().systemCode == existing().systemCode)) &&
+        (!(existing().isSystem == true && existing().category == 'engagementType') || incoming().active == true) &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(existing().organizationId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'code', 'description', 'country', 'sortOrder', 'aliases', 'normalizedLabel', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    match /masterLocations/{locationId} {
+      allow get: if isValidId(locationId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
+      allow list: if isActiveInOrg(existing().organizationId);
+      allow create: if isSignedIn() && isValidId(locationId) && isValidMasterLocation(incoming(), locationId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(incoming().organizationId);
+      allow update: if isSignedIn() && isValidId(locationId) && isValidMasterLocation(incoming(), locationId) &&
+        incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(existing().organizationId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'country', 'countryCode', 'state', 'city', 'address', 'timeZone', 'locationType', 'description', 'sortOrder', 'aliases', 'normalizedName', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    match /masterFinanceConfigs/{configId} {
+      allow get: if isValidId(configId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
+      allow list: if isActiveInOrg(existing().organizationId);
+      allow create: if isSignedIn() && isValidId(configId) && isValidMasterFinanceConfig(incoming(), configId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(incoming().organizationId);
+      allow update: if isSignedIn() && isValidId(configId) && isValidMasterFinanceConfig(incoming(), configId) &&
+        incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
+        incoming().category == existing().category &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(existing().organizationId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'code', 'description', 'symbol', 'decimalPlaces', 'operatingRegion', 'isDefault', 'systemRuleType', 'daysOffset', 'triggerEvent', 'entityId', 'defaultCurrencyCode', 'defaultPaymentTermId', 'sortOrder', 'aliases', 'normalizedKey', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    match /masterWorkflowStatuses/{statusId} {
+      allow get: if isValidId(statusId) && isActiveUser() && (
+        resource == null || existing().organizationId == userDoc().organizationId
+      );
+      allow list: if isActiveInOrg(existing().organizationId);
+      allow create: if isSignedIn() && isValidId(statusId) && isValidMasterWorkflowStatus(incoming(), statusId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(incoming().organizationId);
+      allow update: if isSignedIn() && isValidId(statusId) && isValidMasterWorkflowStatus(incoming(), statusId) &&
+        incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
+        incoming().group == existing().group &&
+        incoming().systemCode == existing().systemCode &&
+        incoming().isSystem == existing().isSystem &&
+        (!existing().isSystem || incoming().active == true) &&
+        incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(existing().organizationId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'description', 'sortOrder', 'colorToken', 'isTerminal', 'aliases', 'normalizedLabel', 'active', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    match /masterDataLocks/{lockId} {
+      allow get: if isValidId(lockId) && isActiveUser() && (
+        resource == null || isOrgAdmin(existing().organizationId)
+      );
+      allow list: if isActiveUser() && isOrgAdmin(existing().organizationId);
+      allow create: if isSignedIn() && isValidId(lockId) && isValidMasterDataLock(incoming(), lockId) &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(incoming().organizationId);
+      allow update: if isSignedIn() && isValidId(lockId) && isValidMasterDataLock(incoming(), lockId) &&
+        incoming().id == existing().id && incoming().organizationId == existing().organizationId &&
+        incoming().domain == existing().domain && incoming().scopeKey == existing().scopeKey &&
+        incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
+        isOrgAdmin(existing().organizationId) &&
+        (existing().active == false || existing().ownerDocId == incoming().ownerDocId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['normalizedKey', 'ownerDocId', 'active', 'updatedAt', 'updatedBy']);
       allow delete: if false;
     }
 
@@ -868,49 +1207,121 @@ service cloud.firestore {
         incoming().createdBy == request.auth.uid && incoming().updatedBy == request.auth.uid &&
         isActiveInOrg(incoming().organizationId);
       allow update: if isSignedIn() && isValidId(facultyId) && isValidFacultyRecord(incoming(), facultyId) &&
-        incoming().id == existing().id &&
+        (!('id' in existing()) || !isValidId(existing().id) || incoming().id == existing().id) &&
         incoming().organizationId == existing().organizationId &&
-        incoming().referenceCode == existing().referenceCode &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().engagementCount == existing().engagementCount &&
+        (
+          ('referenceCode' in existing() && existing().referenceCode is string && existing().referenceCode.size() >= 4 && existing().referenceCode.size() <= 32 && incoming().referenceCode == existing().referenceCode) ||
+          (!('referenceCode' in existing()) || !(existing().referenceCode is string) || existing().referenceCode.size() < 4 || existing().referenceCode.size() > 32)
+        ) &&
+        (
+          ('createdAt' in existing() && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt) ||
+          (!('createdAt' in existing()) || !(existing().createdAt is timestamp))
+        ) &&
+        (
+          ('engagementCount' in existing() && existing().engagementCount is number && existing().engagementCount >= 0 && incoming().engagementCount == existing().engagementCount) ||
+          ((!('engagementCount' in existing()) || !(existing().engagementCount is number) || existing().engagementCount < 0) && incoming().engagementCount == 0)
+        ) &&
+        (
+          !('importBatchId' in existing()) ||
+          !(existing().importBatchId is string) ||
+          existing().importBatchId.size() == 0 ||
+          existing().importBatchId.size() > 128 ||
+          ('importBatchId' in incoming() && incoming().importBatchId == existing().importBatchId)
+        ) &&
+        (
+          !('sourceRecordRef' in existing()) ||
+          !(existing().sourceRecordRef is string) ||
+          existing().sourceRecordRef.size() == 0 ||
+          existing().sourceRecordRef.size() > 256 ||
+          ('sourceRecordRef' in incoming() && incoming().sourceRecordRef == existing().sourceRecordRef)
+        ) &&
+        (
+          !('sourceWorksheet' in existing()) ||
+          !(existing().sourceWorksheet is string) ||
+          existing().sourceWorksheet.size() == 0 ||
+          existing().sourceWorksheet.size() > 128 ||
+          ('sourceWorksheet' in incoming() && incoming().sourceWorksheet == existing().sourceWorksheet)
+        ) &&
         incoming().updatedAt == request.time &&
         incoming().updatedBy == request.auth.uid &&
+        !incoming().diff(existing()).removedKeys().hasAny(['id', 'organizationId', 'referenceCode', 'fullName', 'status', 'focusAreaIds', 'specialityIds', 'engagementCount', 'searchTokens', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy']) &&
         (
           (
             isOrgAdmin(existing().organizationId) &&
             (
-              (incoming().status == 'Archived' && existing().status != 'Archived' && incoming().archivedAt == request.time && incoming().archivedBy == request.auth.uid) ||
-              (incoming().status == 'Archived' && existing().status == 'Archived' && incoming().archivedAt == existing().archivedAt && incoming().archivedBy == existing().archivedBy) ||
+              ('createdBy' in existing() && isValidId(existing().createdBy) && incoming().createdBy == existing().createdBy) ||
+              ((!('createdBy' in existing()) || !isValidId(existing().createdBy)) && incoming().createdBy == request.auth.uid)
+            ) &&
+            (
+              (incoming().status == 'Archived' && (!('status' in existing()) || existing().status != 'Archived') && incoming().archivedAt == request.time && incoming().archivedBy == request.auth.uid) ||
+              (
+                incoming().status == 'Archived' &&
+                'status' in existing() &&
+                existing().status == 'Archived' &&
+                (
+                  (!('archivedAt' in existing()) && !('archivedAt' in incoming())) ||
+                  ('archivedAt' in existing() && existing().archivedAt is timestamp && 'archivedAt' in incoming() && incoming().archivedAt == existing().archivedAt) ||
+                  ('archivedAt' in existing() && !(existing().archivedAt is timestamp) && (!('archivedAt' in incoming()) || incoming().archivedAt is timestamp))
+                ) &&
+                (
+                  (!('archivedBy' in existing()) && !('archivedBy' in incoming())) ||
+                  ('archivedBy' in existing() && isValidId(existing().archivedBy) && 'archivedBy' in incoming() && incoming().archivedBy == existing().archivedBy) ||
+                  ('archivedBy' in existing() && !isValidId(existing().archivedBy) && (!('archivedBy' in incoming()) || incoming().archivedBy == request.auth.uid))
+                )
+              ) ||
               (incoming().status == 'Active' && !('archivedAt' in incoming()) && !('archivedBy' in incoming()))
             ) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'salutation', 'fullName', 'photoUrl', 'biography',
+            incoming().diff(existing()).addedKeys().hasOnly([
+              'id', 'referenceCode', 'salutation', 'fullName', 'photoUrl', 'biography',
               'currentDesignation', 'currentCompany', 'websiteDesignation', 'websiteCompany', 'linkedinUrl', 'industryId',
               'email', 'secondaryEmail', 'phoneCountryCode', 'phoneNumber', 'alternatePhoneCountryCode', 'alternatePhoneNumber',
               'individualLocation', 'city', 'state', 'country',
               'tierId', 'facultyTypeId', 'focusAreaIds', 'specialityIds', 'leadSourceId',
-              'notes', 'status', 'archivedAt', 'archivedBy',
-              'normalizedFullName', 'normalizedEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'searchTokens',
-              'updatedAt', 'updatedBy'
+              'notes', 'status', 'engagementCount', 'archivedAt', 'archivedBy', 'duplicateOverrideReason',
+              'normalizedFullName', 'normalizedEmail', 'normalizedSecondaryEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'normalizedAlternatePhone', 'searchTokens',
+              'schemaVersion', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+            ]) &&
+            incoming().diff(existing()).changedKeys().hasOnly([
+              'id', 'referenceCode', 'salutation', 'fullName', 'photoUrl', 'biography',
+              'currentDesignation', 'currentCompany', 'websiteDesignation', 'websiteCompany', 'linkedinUrl', 'industryId',
+              'email', 'secondaryEmail', 'phoneCountryCode', 'phoneNumber', 'alternatePhoneCountryCode', 'alternatePhoneNumber',
+              'individualLocation', 'city', 'state', 'country',
+              'tierId', 'facultyTypeId', 'focusAreaIds', 'specialityIds', 'leadSourceId',
+              'notes', 'status', 'engagementCount', 'archivedAt', 'archivedBy', 'duplicateOverrideReason',
+              'importBatchId', 'sourceRecordRef', 'sourceWorksheet',
+              'normalizedFullName', 'normalizedEmail', 'normalizedSecondaryEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'normalizedAlternatePhone', 'searchTokens',
+              'schemaVersion', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
             ])
           ) ||
           (
             isActiveInOrg(existing().organizationId) &&
+            'createdBy' in existing() && isValidId(existing().createdBy) &&
+            incoming().createdBy == existing().createdBy &&
             (userDoc().role == 'Team Manager' || existing().createdBy == request.auth.uid) &&
-            existing().status == 'Active' &&
+            (!('status' in existing()) || existing().status == 'Active') &&
             incoming().status == 'Active' &&
             !('archivedAt' in incoming()) &&
             !('archivedBy' in incoming()) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'salutation', 'fullName', 'photoUrl', 'biography',
+            incoming().diff(existing()).addedKeys().hasOnly([
+              'id', 'referenceCode', 'salutation', 'fullName', 'photoUrl', 'biography',
               'currentDesignation', 'currentCompany', 'websiteDesignation', 'websiteCompany', 'linkedinUrl', 'industryId',
               'email', 'secondaryEmail', 'phoneCountryCode', 'phoneNumber', 'alternatePhoneCountryCode', 'alternatePhoneNumber',
               'individualLocation', 'city', 'state', 'country',
               'tierId', 'facultyTypeId', 'focusAreaIds', 'specialityIds', 'leadSourceId',
-              'notes',
-              'normalizedFullName', 'normalizedEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'searchTokens',
-              'updatedAt', 'updatedBy'
+              'notes', 'status', 'engagementCount', 'duplicateOverrideReason',
+              'normalizedFullName', 'normalizedEmail', 'normalizedSecondaryEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'normalizedAlternatePhone', 'searchTokens',
+              'schemaVersion', 'createdAt', 'updatedAt', 'updatedBy'
+            ]) &&
+            incoming().diff(existing()).changedKeys().hasOnly([
+              'id', 'referenceCode', 'salutation', 'fullName', 'photoUrl', 'biography',
+              'currentDesignation', 'currentCompany', 'websiteDesignation', 'websiteCompany', 'linkedinUrl', 'industryId',
+              'email', 'secondaryEmail', 'phoneCountryCode', 'phoneNumber', 'alternatePhoneCountryCode', 'alternatePhoneNumber',
+              'individualLocation', 'city', 'state', 'country',
+              'tierId', 'facultyTypeId', 'focusAreaIds', 'specialityIds', 'leadSourceId',
+              'notes', 'status', 'engagementCount', 'duplicateOverrideReason',
+              'importBatchId', 'sourceRecordRef', 'sourceWorksheet',
+              'normalizedFullName', 'normalizedEmail', 'normalizedSecondaryEmail', 'normalizedLinkedinUrl', 'normalizedPhone', 'normalizedAlternatePhone', 'searchTokens',
+              'schemaVersion', 'createdAt', 'updatedAt', 'updatedBy'
             ])
           )
         );

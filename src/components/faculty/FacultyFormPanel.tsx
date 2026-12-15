@@ -43,7 +43,10 @@ export interface FacultyFormPanelProps {
   taxonomies: FacultyTaxonomyOption[];
   canManageOptions: boolean;
   onOpenManageOptions: () => void;
-  onCheckDuplicates: (input: FacultyFormInput) => Promise<FacultyDuplicateMatch[]>;
+  onCheckDuplicates: (
+    input: FacultyFormInput,
+    excludeFacultyId?: string
+  ) => Promise<FacultyDuplicateMatch[]>;
   onSave: (
     input: FacultyFormInput,
     duplicateOverrideReason?: string
@@ -68,7 +71,7 @@ export const FacultyFormPanel: React.FC<FacultyFormPanelProps> = ({
   const [saving, setSaving] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
-  // Duplicate warning modal state (Create flow only)
+  // Duplicate warning modal state (Create and Edit flows)
   const [duplicateMatches, setDuplicateMatches] = useState<FacultyDuplicateMatch[]>([]);
   const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
@@ -231,27 +234,24 @@ export const FacultyFormPanel: React.FC<FacultyFormPanelProps> = ({
     }
 
     setSubmitError(null);
-
-    if (!editingFaculty) {
-      setSaving(true);
-      try {
-        const matches = await onCheckDuplicates(form);
-        if (matches.length > 0) {
-          setDuplicateMatches(matches);
-          setDuplicateModalOpen(true);
-          setOverrideConfirmed(false);
-          setOverrideReason('');
-          setOverrideError(null);
-          setSaving(false);
-          return;
-        }
-      } catch (err) {
-        setSubmitError(formatUserFriendlyError(err));
+    setSaving(true);
+    try {
+      const matches = await onCheckDuplicates(form, editingFaculty?.id);
+      if (matches.length > 0) {
+        setDuplicateMatches(matches);
+        setDuplicateModalOpen(true);
+        setOverrideConfirmed(false);
+        setOverrideReason('');
+        setOverrideError(null);
         setSaving(false);
         return;
       }
+    } catch (err) {
+      setSubmitError(formatUserFriendlyError(err));
       setSaving(false);
+      return;
     }
+    setSaving(false);
 
     await executeSave();
   };
@@ -759,7 +759,11 @@ export const FacultyFormPanel: React.FC<FacultyFormPanelProps> = ({
         open={duplicateModalOpen}
         onClose={() => !saving && setDuplicateModalOpen(false)}
         title="Potential Duplicate Profile Found"
-        description="Review existing matches below before creating a duplicate faculty record."
+        description={
+          editingFaculty
+            ? 'Review existing matching profiles before saving overlapping contact or identity details.'
+            : 'Review existing matches below before creating a duplicate faculty record.'
+        }
         maxWidthClass="max-w-2xl"
       >
         <div className="space-y-4">
@@ -840,8 +844,9 @@ export const FacultyFormPanel: React.FC<FacultyFormPanelProps> = ({
                 className="mt-0.5 rounded border-slate-300"
               />
               <span>
-                I confirm this is a distinct person and want to continue creating a new profile
-                anyway.
+                {editingFaculty
+                  ? 'I confirm this is a distinct person and want to save these profile updates anyway.'
+                  : 'I confirm this is a distinct person and want to continue creating a new profile anyway.'}
               </span>
             </label>
 
@@ -851,7 +856,9 @@ export const FacultyFormPanel: React.FC<FacultyFormPanelProps> = ({
                   htmlFor="dup-override-reason"
                   className="block text-[11px] font-medium text-slate-700 mb-1"
                 >
-                  Reason for creating separate profile (recorded in audit trail)
+                  {editingFaculty
+                    ? 'Reason for retaining separate profile (recorded in audit trail)'
+                    : 'Reason for creating separate profile (recorded in audit trail)'}
                 </label>
                 <input
                   id="dup-override-reason"
@@ -882,7 +889,13 @@ export const FacultyFormPanel: React.FC<FacultyFormPanelProps> = ({
               onClick={() => void handleConfirmDuplicateOverride()}
               className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md disabled:opacity-50"
             >
-              {saving ? 'Creating...' : 'Continue Creating New Profile'}
+              {saving
+                ? editingFaculty
+                  ? 'Saving...'
+                  : 'Creating...'
+                : editingFaculty
+                  ? 'Save Profile Changes Anyway'
+                  : 'Continue Creating New Profile'}
             </button>
           </div>
         </div>

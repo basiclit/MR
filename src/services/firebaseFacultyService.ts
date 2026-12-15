@@ -35,8 +35,11 @@ import {
 import { STARTER_TAXONOMY_SUGGESTIONS } from '../data/countryPhoneCatalog';
 import { normalizeEmail, sanitizeText, SCHEMA_LIMITS } from './rbacService';
 import {
-  buildFacultySearchTokens,
+  buildFacultyNormalizedMeta,
+  buildFacultyUpdatePlan,
+  CURRENT_FACULTY_SCHEMA_VERSION,
   detectPotentialDuplicates,
+  FACULTY_OPTIONAL_STRING_FIELDS,
   generateFacultyId,
   generateFacultyReferenceCode,
   normalizeFacultyName,
@@ -70,12 +73,12 @@ function mapFacultyRecord(data: Record<string, unknown>, fallbackId: string): Fa
     id: String(data.id ?? fallbackId),
     organizationId: String(data.organizationId ?? ''),
     referenceCode: String(data.referenceCode ?? fallbackId),
-    salutation: optStr('salutation'),
+    salutation: optStr('salutation') ?? optStr('title'),
     fullName: String(data.fullName ?? 'Unnamed Faculty'),
     photoUrl: optStr('photoUrl'),
     biography: optStr('biography'),
-    currentDesignation: optStr('currentDesignation'),
-    currentCompany: optStr('currentCompany'),
+    currentDesignation: optStr('currentDesignation') ?? optStr('designation'),
+    currentCompany: optStr('currentCompany') ?? optStr('company'),
     websiteDesignation: optStr('websiteDesignation'),
     websiteCompany: optStr('websiteCompany'),
     linkedinUrl: optStr('linkedinUrl'),
@@ -83,7 +86,7 @@ function mapFacultyRecord(data: Record<string, unknown>, fallbackId: string): Fa
     email: optStr('email'),
     secondaryEmail: optStr('secondaryEmail'),
     phoneCountryCode: optStr('phoneCountryCode'),
-    phoneNumber: optStr('phoneNumber'),
+    phoneNumber: optStr('phoneNumber') ?? optStr('phone'),
     alternatePhoneCountryCode: optStr('alternatePhoneCountryCode'),
     alternatePhoneNumber: optStr('alternatePhoneNumber'),
     individualLocation: optStr('individualLocation'),
@@ -91,7 +94,7 @@ function mapFacultyRecord(data: Record<string, unknown>, fallbackId: string): Fa
     state: optStr('state'),
     country: optStr('country'),
     tierId: optStr('tierId'),
-    facultyTypeId: optStr('facultyTypeId'),
+    facultyTypeId: optStr('facultyTypeId') ?? optStr('masterTypeId'),
     focusAreaIds: Array.isArray(data.focusAreaIds) ? data.focusAreaIds.map(String) : [],
     specialityIds: Array.isArray(data.specialityIds) ? data.specialityIds.map(String) : [],
     leadSourceId: optStr('leadSourceId'),
@@ -106,9 +109,12 @@ function mapFacultyRecord(data: Record<string, unknown>, fallbackId: string): Fa
     sourceWorksheet: optStr('sourceWorksheet'),
     normalizedFullName: optStr('normalizedFullName'),
     normalizedEmail: optStr('normalizedEmail'),
+    normalizedSecondaryEmail: optStr('normalizedSecondaryEmail'),
     normalizedLinkedinUrl: optStr('normalizedLinkedinUrl'),
     normalizedPhone: optStr('normalizedPhone'),
+    normalizedAlternatePhone: optStr('normalizedAlternatePhone'),
     searchTokens: Array.isArray(data.searchTokens) ? data.searchTokens.map(String) : [],
+    schemaVersion: typeof data.schemaVersion === 'number' ? data.schemaVersion : undefined,
     createdAt: tsToIso(data.createdAt),
     updatedAt: tsToIso(data.updatedAt),
     createdBy: String(data.createdBy ?? ''),
@@ -222,14 +228,22 @@ export async function findPotentialDuplicatesInFirestore(params: {
   }
 
   const queriesToRun: Array<Promise<void>> = [];
+  const seenLookups = new Set<string>();
   const normEmail = clean.email ? normalizeEmail(clean.email) : '';
   const normSecondary = clean.secondaryEmail ? normalizeEmail(clean.secondaryEmail) : '';
   const normLinkedin = clean.linkedinUrl ? normalizeLinkedinUrl(clean.linkedinUrl) : '';
   const normPhone = normalizePhoneForComparison(clean.phoneCountryCode, clean.phoneNumber);
+  const normAltPhone = normalizePhoneForComparison(
+    clean.alternatePhoneCountryCode,
+    clean.alternatePhoneNumber
+  );
   const normName = normalizeFacultyName(clean.fullName);
 
   const runLookup = async (field: string, value: string, maxRows: number) => {
     if (!value) return;
+    const dedupeKey = `${field}::${value}`;
+    if (seenLookups.has(dedupeKey)) return;
+    seenLookups.add(dedupeKey);
     try {
       const snap = await getDocs(
         query(
@@ -247,12 +261,23 @@ export async function findPotentialDuplicatesInFirestore(params: {
     }
   };
 
-  if (normEmail) queriesToRun.push(runLookup('normalizedEmail', normEmail, 5));
-  if (normSecondary && normSecondary !== normEmail) {
+  if (normEmail) {
+    queriesToRun.push(runLookup('normalizedEmail', normEmail, 5));
+    queriesToRun.push(runLookup('normalizedSecondaryEmail', normEmail, 5));
+  }
+  if (normSecondary) {
     queriesToRun.push(runLookup('normalizedEmail', normSecondary, 5));
+    queriesToRun.push(runLookup('normalizedSecondaryEmail', normSecondary, 5));
   }
   if (normLinkedin) queriesToRun.push(runLookup('normalizedLinkedinUrl', normLinkedin, 5));
-  if (normPhone) queriesToRun.push(runLookup('normalizedPhone', normPhone, 5));
+  if (normPhone) {
+    queriesToRun.push(runLookup('normalizedPhone', normPhone, 5));
+    queriesToRun.push(runLookup('normalizedAlternatePhone', normPhone, 5));
+  }
+  if (normAltPhone) {
+    queriesToRun.push(runLookup('normalizedPhone', normAltPhone, 5));
+    queriesToRun.push(runLookup('normalizedAlternatePhone', normAltPhone, 5));
+  }
   if (normName) queriesToRun.push(runLookup('normalizedFullName', normName, 10));
 
   await Promise.all(queriesToRun);
@@ -262,67 +287,6 @@ export async function findPotentialDuplicatesInFirestore(params: {
     Array.from(candidateMap.values()),
     params.excludeFacultyId
   );
-}
-
-const OPTIONAL_STRING_FIELDS: Array<keyof FacultyFormInput> = [
-  'salutation',
-  'photoUrl',
-  'biography',
-  'currentDesignation',
-  'currentCompany',
-  'websiteDesignation',
-  'websiteCompany',
-  'linkedinUrl',
-  'industryId',
-  'email',
-  'secondaryEmail',
-  'phoneCountryCode',
-  'phoneNumber',
-  'alternatePhoneCountryCode',
-  'alternatePhoneNumber',
-  'individualLocation',
-  'city',
-  'state',
-  'country',
-  'tierId',
-  'facultyTypeId',
-  'leadSourceId',
-  'notes',
-];
-
-function buildNormalizedMeta(
-  clean: FacultyFormInput,
-  referenceCode: string,
-  taxonomyMap: Map<string, string>
-) {
-  const normalizedFullName = normalizeFacultyName(clean.fullName);
-  const normalizedEmail = clean.email ? normalizeEmail(clean.email) : '';
-  const normalizedLinkedinUrl = clean.linkedinUrl ? normalizeLinkedinUrl(clean.linkedinUrl) : '';
-  const normalizedPhone = normalizePhoneForComparison(clean.phoneCountryCode, clean.phoneNumber);
-  const searchTokens = buildFacultySearchTokens(
-    {
-      referenceCode,
-      fullName: clean.fullName,
-      currentCompany: clean.currentCompany,
-      websiteCompany: clean.websiteCompany,
-      currentDesignation: clean.currentDesignation,
-      email: clean.email,
-      country: clean.country,
-      city: clean.city,
-      state: clean.state,
-      focusAreaIds: clean.focusAreaIds,
-      specialityIds: clean.specialityIds,
-    },
-    taxonomyMap
-  );
-
-  return {
-    normalizedFullName,
-    normalizedEmail,
-    normalizedLinkedinUrl,
-    normalizedPhone,
-    searchTokens,
-  };
 }
 
 export async function createLiveFacultyProfile(params: {
@@ -335,7 +299,7 @@ export async function createLiveFacultyProfile(params: {
   const facultyId = generateFacultyId();
   const referenceCode = generateFacultyReferenceCode();
   const taxonomyMap = new Map(params.taxonomies.map((t) => [t.id, t.label]));
-  const norm = buildNormalizedMeta(clean, referenceCode, taxonomyMap);
+  const norm = buildFacultyNormalizedMeta(clean, referenceCode, taxonomyMap);
 
   const payload: Record<string, unknown> = {
     id: facultyId,
@@ -347,13 +311,14 @@ export async function createLiveFacultyProfile(params: {
     status: 'Active',
     engagementCount: 0,
     searchTokens: norm.searchTokens,
+    schemaVersion: CURRENT_FACULTY_SCHEMA_VERSION,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     createdBy: params.actor.uid,
     updatedBy: params.actor.uid,
   };
 
-  for (const key of OPTIONAL_STRING_FIELDS) {
+  for (const key of FACULTY_OPTIONAL_STRING_FIELDS) {
     const val = clean[key];
     if (typeof val === 'string' && val.length > 0) {
       payload[key] = val;
@@ -362,8 +327,10 @@ export async function createLiveFacultyProfile(params: {
 
   if (norm.normalizedFullName) payload.normalizedFullName = norm.normalizedFullName;
   if (norm.normalizedEmail) payload.normalizedEmail = norm.normalizedEmail;
+  if (norm.normalizedSecondaryEmail) payload.normalizedSecondaryEmail = norm.normalizedSecondaryEmail;
   if (norm.normalizedLinkedinUrl) payload.normalizedLinkedinUrl = norm.normalizedLinkedinUrl;
   if (norm.normalizedPhone) payload.normalizedPhone = norm.normalizedPhone;
+  if (norm.normalizedAlternatePhone) payload.normalizedAlternatePhone = norm.normalizedAlternatePhone;
 
   const overrideReason = params.duplicateOverrideReason
     ? sanitizeText(params.duplicateOverrideReason, SCHEMA_LIMITS.MAX_DUPLICATE_REASON)
@@ -425,48 +392,61 @@ export async function updateLiveFacultyProfile(params: {
   existing: FacultyRecord;
   input: FacultyFormInput;
   taxonomies: FacultyTaxonomyOption[];
+  duplicateOverrideReason?: string;
 }): Promise<FacultyRecord> {
-  const clean = sanitizeFacultyFormInput(params.input);
-  const taxonomyMap = new Map(params.taxonomies.map((t) => [t.id, t.label]));
-  const norm = buildNormalizedMeta(clean, params.existing.referenceCode, taxonomyMap);
-
-  const updatePayload: Record<string, unknown> = {
-    fullName: clean.fullName,
-    focusAreaIds: clean.focusAreaIds,
-    specialityIds: clean.specialityIds,
-    searchTokens: norm.searchTokens,
-    updatedAt: serverTimestamp(),
-    updatedBy: params.actor.uid,
-  };
-
-  for (const key of OPTIONAL_STRING_FIELDS) {
-    const nextVal = clean[key];
-    const prevVal = params.existing[key as keyof FacultyRecord];
-    if (typeof nextVal === 'string' && nextVal.length > 0) {
-      updatePayload[key] = nextVal;
-    } else if (typeof prevVal === 'string' && prevVal.length > 0) {
-      updatePayload[key] = deleteField();
+  const facultyRef = doc(db, 'faculty', params.existing.id);
+  let rawExisting: Record<string, unknown> | null = null;
+  try {
+    const rawSnap = await getDoc(facultyRef);
+    if (!rawSnap.exists()) {
+      throw new Error(`Faculty profile ${params.existing.referenceCode} could not be found.`);
     }
+    rawExisting = rawSnap.data() as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('could not be found')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.GET, `faculty/${params.existing.id}`);
   }
 
-  const syncNormField = (
-    key: 'normalizedFullName' | 'normalizedEmail' | 'normalizedLinkedinUrl' | 'normalizedPhone',
-    nextVal: string
-  ) => {
-    if (nextVal) {
-      updatePayload[key] = nextVal;
-    } else if (params.existing[key]) {
-      updatePayload[key] = deleteField();
-    }
-  };
+  const plan = buildFacultyUpdatePlan({
+    actor: params.actor,
+    existing: params.existing,
+    rawExisting,
+    input: params.input,
+    taxonomies: params.taxonomies,
+    duplicateOverrideReason: params.duplicateOverrideReason,
+    timestampAdapter: {
+      isTimestamp: (value: unknown) => value instanceof Timestamp,
+      fromDate: (date: Date) => Timestamp.fromDate(date),
+      serverNow: () => serverTimestamp(),
+    },
+  });
 
-  syncNormField('normalizedFullName', norm.normalizedFullName);
-  syncNormField('normalizedEmail', norm.normalizedEmail);
-  syncNormField('normalizedLinkedinUrl', norm.normalizedLinkedinUrl);
-  syncNormField('normalizedPhone', norm.normalizedPhone);
+  if (plan.validationError) {
+    throw new Error(plan.validationError);
+  }
+
+  const updatePayload: Record<string, unknown> = {
+    ...plan.setFields,
+    updatedAt: serverTimestamp(),
+  };
+  for (const key of plan.deleteKeys) {
+    updatePayload[key] = deleteField();
+  }
+
+  const clean = sanitizeFacultyFormInput(params.input);
+  const resolvedRef =
+    typeof plan.setFields.referenceCode === 'string'
+      ? plan.setFields.referenceCode
+      : params.existing.referenceCode;
+  const overrideReason =
+    typeof plan.setFields.duplicateOverrideReason === 'string' && params.duplicateOverrideReason
+      ? plan.setFields.duplicateOverrideReason
+      : '';
 
   const batch = writeBatch(db);
-  batch.update(doc(db, 'faculty', params.existing.id), updatePayload);
+  batch.update(facultyRef, updatePayload);
 
   const logId = generateDocId('log');
   batch.set(doc(db, 'auditLogs', logId), {
@@ -478,10 +458,27 @@ export async function updateLiveFacultyProfile(params: {
     actorUserId: params.actor.uid,
     timestamp: serverTimestamp(),
     summary: sanitizeText(
-      `Updated faculty profile ${params.existing.referenceCode} (${clean.fullName}).`,
+      `Updated faculty profile ${resolvedRef} (${clean.fullName}).`,
       SCHEMA_LIMITS.MAX_AUDIT_SUMMARY
     ),
   });
+
+  if (overrideReason) {
+    const overrideLogId = generateDocId('log');
+    batch.set(doc(db, 'auditLogs', overrideLogId), {
+      id: overrideLogId,
+      organizationId: params.actor.organizationId,
+      entityType: 'Faculty',
+      entityId: params.existing.id,
+      action: 'DUPLICATE_OVERRIDE' satisfies AuditAction,
+      actorUserId: params.actor.uid,
+      timestamp: serverTimestamp(),
+      summary: sanitizeText(
+        `Saved updates to ${resolvedRef} despite duplicate match: ${overrideReason}`,
+        SCHEMA_LIMITS.MAX_AUDIT_SUMMARY
+      ),
+    });
+  }
 
   try {
     await batch.commit();
@@ -494,7 +491,35 @@ export async function updateLiveFacultyProfile(params: {
   return {
     ...params.existing,
     ...clean,
-    ...norm,
+    referenceCode: resolvedRef,
+    normalizedFullName:
+      typeof plan.setFields.normalizedFullName === 'string'
+        ? plan.setFields.normalizedFullName
+        : undefined,
+    normalizedEmail:
+      typeof plan.setFields.normalizedEmail === 'string'
+        ? plan.setFields.normalizedEmail
+        : undefined,
+    normalizedSecondaryEmail:
+      typeof plan.setFields.normalizedSecondaryEmail === 'string'
+        ? plan.setFields.normalizedSecondaryEmail
+        : undefined,
+    normalizedLinkedinUrl:
+      typeof plan.setFields.normalizedLinkedinUrl === 'string'
+        ? plan.setFields.normalizedLinkedinUrl
+        : undefined,
+    normalizedPhone:
+      typeof plan.setFields.normalizedPhone === 'string'
+        ? plan.setFields.normalizedPhone
+        : undefined,
+    normalizedAlternatePhone:
+      typeof plan.setFields.normalizedAlternatePhone === 'string'
+        ? plan.setFields.normalizedAlternatePhone
+        : undefined,
+    searchTokens: Array.isArray(plan.setFields.searchTokens)
+      ? (plan.setFields.searchTokens as string[])
+      : params.existing.searchTokens,
+    schemaVersion: CURRENT_FACULTY_SCHEMA_VERSION,
     updatedAt: new Date().toISOString(),
     updatedBy: params.actor.uid,
   };

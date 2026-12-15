@@ -8,6 +8,7 @@ import {
   FacultyTaxonomyCategory,
   FacultyTaxonomyOption,
   DuplicateMatchReason,
+  UserProfileRecord,
 } from '../types/engageos';
 import { SALUTATION_OPTIONS, STARTER_TAXONOMY_SUGGESTIONS } from '../data/countryPhoneCatalog';
 import { normalizeEmail, sanitizeText, SCHEMA_LIMITS } from './rbacService';
@@ -118,9 +119,9 @@ export function normalizePhoneForComparison(
   const localDigits = (phoneNumber ?? '').replace(/\D/g, '');
   if (localDigits.length < 6) return '';
   const ccDigits = (countryCode ?? '').replace(/\D/g, '');
-  if (!ccDigits) return localDigits;
+  if (!ccDigits) return localDigits.slice(0, 40);
   const trimmedLocal = localDigits.replace(/^0+/, '');
-  return `${ccDigits}${trimmedLocal || localDigits}`;
+  return `${ccDigits}${trimmedLocal || localDigits}`.slice(0, 40);
 }
 
 export function formatPhoneDisplay(countryCode?: string, phoneNumber?: string): string {
@@ -159,6 +160,7 @@ export function buildFacultySearchTokens(
     websiteCompany?: string;
     currentDesignation?: string;
     email?: string;
+    secondaryEmail?: string;
     country?: string;
     city?: string;
     state?: string;
@@ -174,6 +176,7 @@ export function buildFacultySearchTokens(
     input.websiteCompany ?? '',
     input.currentDesignation ?? '',
     input.email ?? '',
+    input.secondaryEmail ?? '',
     input.country ?? '',
     input.city ?? '',
     input.state ?? '',
@@ -184,16 +187,24 @@ export function buildFacultySearchTokens(
   }
 
   const tokens = new Set<string>();
+  const addToken = (token: string): boolean => {
+    if (!token) return false;
+    if (tokens.size >= SCHEMA_LIMITS.MAX_FACULTY_SEARCH_TOKENS) {
+      return true;
+    }
+    tokens.add(token);
+    return tokens.size >= SCHEMA_LIMITS.MAX_FACULTY_SEARCH_TOKENS;
+  };
+
   for (const val of rawValues) {
     const cleaned = val.trim().toLowerCase();
     if (!cleaned) continue;
-    if (cleaned.length <= 64) {
-      tokens.add(cleaned);
+    if (cleaned.length <= 64 && addToken(cleaned)) {
+      return Array.from(tokens);
     }
     const words = cleaned.split(/[\s,;|/]+/).filter((w) => w.length >= 2);
     for (const w of words) {
-      tokens.add(w.slice(0, 64));
-      if (tokens.size >= SCHEMA_LIMITS.MAX_FACULTY_SEARCH_TOKENS) {
+      if (addToken(w.slice(0, 64))) {
         return Array.from(tokens);
       }
     }
@@ -511,6 +522,7 @@ export function filterAndSortFaculty(
       focusLabels,
       specLabels,
       options.allowEmailSearch ? rec.email ?? '' : '',
+      options.allowEmailSearch ? rec.secondaryEmail ?? '' : '',
     ];
 
     return haystacks.some((h) => h.toLowerCase().includes(q));
@@ -912,4 +924,417 @@ export function resolveSalutationChoices(
   }
 
   return choices;
+}
+
+export const FACULTY_OPTIONAL_STRING_FIELDS: Array<keyof FacultyFormInput> = [
+  'salutation',
+  'photoUrl',
+  'biography',
+  'currentDesignation',
+  'currentCompany',
+  'websiteDesignation',
+  'websiteCompany',
+  'linkedinUrl',
+  'industryId',
+  'email',
+  'secondaryEmail',
+  'phoneCountryCode',
+  'phoneNumber',
+  'alternatePhoneCountryCode',
+  'alternatePhoneNumber',
+  'individualLocation',
+  'city',
+  'state',
+  'country',
+  'tierId',
+  'facultyTypeId',
+  'leadSourceId',
+  'notes',
+];
+
+const NORMALIZED_OPTIONAL_FIELDS = [
+  'normalizedFullName',
+  'normalizedEmail',
+  'normalizedSecondaryEmail',
+  'normalizedLinkedinUrl',
+  'normalizedPhone',
+  'normalizedAlternatePhone',
+] as const;
+
+type NormalizedFieldKey = (typeof NORMALIZED_OPTIONAL_FIELDS)[number];
+
+export interface FacultyUpdatePlan {
+  setFields: Record<string, unknown>;
+  deleteKeys: string[];
+  validationError?: string;
+}
+
+export function buildFacultyNormalizedMeta(
+  clean: FacultyFormInput,
+  referenceCode: string,
+  taxonomyMap: Map<string, string>
+) {
+  const normalizedFullName = normalizeFacultyName(clean.fullName).slice(
+    0,
+    SCHEMA_LIMITS.MAX_FACULTY_NAME
+  );
+  const normalizedEmail = clean.email
+    ? normalizeEmail(clean.email).slice(0, SCHEMA_LIMITS.MAX_EMAIL)
+    : '';
+  const normalizedSecondaryEmail = clean.secondaryEmail
+    ? normalizeEmail(clean.secondaryEmail).slice(0, SCHEMA_LIMITS.MAX_EMAIL)
+    : '';
+  const normalizedLinkedinUrl = clean.linkedinUrl
+    ? normalizeLinkedinUrl(clean.linkedinUrl).slice(0, SCHEMA_LIMITS.MAX_FACULTY_URL)
+    : '';
+  const normalizedPhone = normalizePhoneForComparison(clean.phoneCountryCode, clean.phoneNumber).slice(
+    0,
+    40
+  );
+  const normalizedAlternatePhone = normalizePhoneForComparison(
+    clean.alternatePhoneCountryCode,
+    clean.alternatePhoneNumber
+  ).slice(0, 40);
+  const searchTokens = buildFacultySearchTokens(
+    {
+      referenceCode,
+      fullName: clean.fullName,
+      currentCompany: clean.currentCompany,
+      websiteCompany: clean.websiteCompany,
+      currentDesignation: clean.currentDesignation,
+      email: clean.email,
+      secondaryEmail: clean.secondaryEmail,
+      country: clean.country,
+      city: clean.city,
+      state: clean.state,
+      focusAreaIds: clean.focusAreaIds,
+      specialityIds: clean.specialityIds,
+    },
+    taxonomyMap
+  );
+
+  return {
+    normalizedFullName,
+    normalizedEmail,
+    normalizedSecondaryEmail,
+    normalizedLinkedinUrl,
+    normalizedPhone,
+    normalizedAlternatePhone,
+    searchTokens,
+  };
+}
+
+export const CURRENT_FACULTY_SCHEMA_VERSION = 2;
+
+export const FACULTY_SCHEMA_ALLOWLIST_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'organizationId',
+  'referenceCode',
+  'salutation',
+  'fullName',
+  'photoUrl',
+  'biography',
+  'currentDesignation',
+  'currentCompany',
+  'websiteDesignation',
+  'websiteCompany',
+  'linkedinUrl',
+  'industryId',
+  'email',
+  'secondaryEmail',
+  'phoneCountryCode',
+  'phoneNumber',
+  'alternatePhoneCountryCode',
+  'alternatePhoneNumber',
+  'individualLocation',
+  'city',
+  'state',
+  'country',
+  'tierId',
+  'facultyTypeId',
+  'focusAreaIds',
+  'specialityIds',
+  'leadSourceId',
+  'notes',
+  'status',
+  'engagementCount',
+  'archivedAt',
+  'archivedBy',
+  'duplicateOverrideReason',
+  'importBatchId',
+  'sourceRecordRef',
+  'sourceWorksheet',
+  'normalizedFullName',
+  'normalizedEmail',
+  'normalizedSecondaryEmail',
+  'normalizedLinkedinUrl',
+  'normalizedPhone',
+  'normalizedAlternatePhone',
+  'searchTokens',
+  'schemaVersion',
+  'createdAt',
+  'updatedAt',
+  'createdBy',
+  'updatedBy',
+]);
+
+export interface FacultyTimestampAdapter {
+  isTimestamp: (value: unknown) => boolean;
+  fromDate: (date: Date) => unknown;
+  serverNow: () => unknown;
+}
+
+const DEFAULT_TIMESTAMP_ADAPTER: FacultyTimestampAdapter = {
+  isTimestamp: (value: unknown) =>
+    value instanceof Date ||
+    (typeof value === 'object' &&
+      value !== null &&
+      'seconds' in value &&
+      'nanoseconds' in value &&
+      typeof (value as { toDate?: unknown }).toDate === 'function'),
+  fromDate: (date: Date) => date,
+  serverNow: () => new Date(),
+};
+
+function parseLegacyTimestamp(
+  value: unknown,
+  adapter: FacultyTimestampAdapter
+): unknown | null {
+  if (typeof value === 'string') {
+    const ms = Date.parse(value);
+    if (!Number.isNaN(ms)) return adapter.fromDate(new Date(ms));
+  } else if (typeof value === 'number' && Number.isFinite(value)) {
+    return adapter.fromDate(new Date(value));
+  } else if (
+    typeof value === 'object' &&
+    value !== null &&
+    'seconds' in value &&
+    typeof (value as { seconds: unknown }).seconds === 'number'
+  ) {
+    return adapter.fromDate(new Date((value as { seconds: number }).seconds * 1000));
+  }
+  return null;
+}
+
+export function buildFacultyUpdatePlan(params: {
+  actor: Pick<UserProfileRecord, 'uid' | 'organizationId' | 'role' | 'accountStatus'>;
+  existing: FacultyRecord;
+  rawExisting?: Record<string, unknown> | null;
+  input: FacultyFormInput;
+  taxonomies: FacultyTaxonomyOption[];
+  duplicateOverrideReason?: string;
+  timestampAdapter?: FacultyTimestampAdapter;
+}): FacultyUpdatePlan {
+  const clean = sanitizeFacultyFormInput(params.input);
+  const raw = params.rawExisting ?? null;
+  const ts = params.timestampAdapter ?? DEFAULT_TIMESTAMP_ADAPTER;
+
+  if (params.actor.accountStatus !== 'Active') {
+    return {
+      setFields: {},
+      deleteKeys: [],
+      validationError: 'Your user account is disabled and cannot edit faculty profiles.',
+    };
+  }
+
+  const recordOrgId =
+    typeof raw?.organizationId === 'string' && raw.organizationId.length > 0
+      ? raw.organizationId
+      : params.existing.organizationId;
+
+  if (recordOrgId !== params.actor.organizationId) {
+    return {
+      setFields: {},
+      deleteKeys: [],
+      validationError: 'This faculty profile belongs to a different organization.',
+    };
+  }
+
+  if (!clean.fullName || clean.fullName.length > SCHEMA_LIMITS.MAX_FACULTY_NAME) {
+    return {
+      setFields: {},
+      deleteKeys: [],
+      validationError: `Faculty Name must be between 1 and ${SCHEMA_LIMITS.MAX_FACULTY_NAME} characters.`,
+    };
+  }
+
+  const rawRef = raw !== null ? raw.referenceCode : params.existing.referenceCode;
+  const hasValidRawRef =
+    typeof rawRef === 'string' && rawRef.length >= 4 && rawRef.length <= 32;
+
+  if (raw === null && !hasValidRawRef) {
+    return {
+      setFields: {},
+      deleteKeys: [],
+      validationError: `Profile reference code (${String(rawRef || 'missing')}) does not meet the 4–32 character schema requirement.`,
+    };
+  }
+
+  const resolvedReferenceCode = hasValidRawRef
+    ? (rawRef as string)
+    : params.existing.referenceCode.length >= 4 && params.existing.referenceCode.length <= 32
+      ? params.existing.referenceCode
+      : params.existing.id.length >= 4 && params.existing.id.length <= 32
+        ? params.existing.id
+        : generateFacultyReferenceCode();
+
+  const effectiveStatus: 'Active' | 'Archived' =
+    raw?.status === 'Archived'
+      ? 'Archived'
+      : raw?.status === 'Active'
+        ? 'Active'
+        : raw !== null
+          ? 'Active'
+          : params.existing.status;
+
+  const taxonomyMap = new Map(params.taxonomies.map((t) => [t.id, t.label]));
+  const norm = buildFacultyNormalizedMeta(clean, resolvedReferenceCode, taxonomyMap);
+
+  const setFields: Record<string, unknown> = {
+    fullName: clean.fullName,
+    focusAreaIds: clean.focusAreaIds,
+    specialityIds: clean.specialityIds,
+    searchTokens: norm.searchTokens.slice(0, SCHEMA_LIMITS.MAX_FACULTY_SEARCH_TOKENS),
+    schemaVersion: CURRENT_FACULTY_SCHEMA_VERSION,
+    updatedBy: params.actor.uid,
+  };
+  const deleteKeySet = new Set<string>();
+
+  if (raw !== null) {
+    // Normalize missing or invalid immutable structural fields required by Firestore rules
+    if (typeof raw.id !== 'string' || !SCHEMA_LIMITS.ID_REGEX.test(raw.id)) {
+      setFields.id = params.existing.id;
+    }
+    if (!hasValidRawRef) {
+      setFields.referenceCode = resolvedReferenceCode;
+    }
+    if (raw.status !== 'Active' && raw.status !== 'Archived') {
+      setFields.status = 'Active';
+    }
+    if (
+      typeof raw.engagementCount !== 'number' ||
+      !Number.isFinite(raw.engagementCount) ||
+      raw.engagementCount < 0
+    ) {
+      setFields.engagementCount = 0;
+    }
+    if (!ts.isTimestamp(raw.createdAt)) {
+      setFields.createdAt = parseLegacyTimestamp(raw.createdAt, ts) ?? ts.serverNow();
+    }
+    if (typeof raw.createdBy !== 'string' || !SCHEMA_LIMITS.ID_REGEX.test(raw.createdBy)) {
+      if (params.actor.role === 'Administrator') {
+        setFields.createdBy = params.actor.uid;
+      } else {
+        return {
+          setFields: {},
+          deleteKeys: [],
+          validationError:
+            'This legacy profile has invalid creator metadata and must be saved once by an Administrator.',
+        };
+      }
+    }
+
+    // Clean or clamp optional Excel import metadata fields if null/empty/oversized in legacy docs
+    const importLimits: Array<[string, number]> = [
+      ['importBatchId', 128],
+      ['sourceRecordRef', 256],
+      ['sourceWorksheet', 128],
+    ];
+    for (const [key, maxLen] of importLimits) {
+      if (Object.prototype.hasOwnProperty.call(raw, key)) {
+        const val = raw[key];
+        if (typeof val !== 'string' || val.length === 0) {
+          deleteKeySet.add(key);
+        } else if (val.length > maxLen) {
+          setFields[key] = sanitizeText(val, maxLen);
+        }
+      }
+    }
+
+    // Remove any deprecated/unknown keys not permitted by current Firestore schema allowlist
+    for (const key of Object.keys(raw)) {
+      if (!FACULTY_SCHEMA_ALLOWLIST_KEYS.has(key)) {
+        deleteKeySet.add(key);
+      }
+    }
+  }
+
+  for (const key of FACULTY_OPTIONAL_STRING_FIELDS) {
+    const nextVal = clean[key];
+    const prevVal = params.existing[key as keyof FacultyRecord];
+    const hasRawKey = raw !== null && Object.prototype.hasOwnProperty.call(raw, key);
+    if (typeof nextVal === 'string' && nextVal.length > 0) {
+      setFields[key] = nextVal;
+    } else if (hasRawKey || (typeof prevVal === 'string' && prevVal.length > 0)) {
+      deleteKeySet.add(key);
+    }
+  }
+
+  const syncNormField = (key: NormalizedFieldKey, nextVal: string) => {
+    const hasRawKey = raw !== null && Object.prototype.hasOwnProperty.call(raw, key);
+    if (nextVal) {
+      setFields[key] = nextVal;
+    } else if (hasRawKey || params.existing[key]) {
+      deleteKeySet.add(key);
+    }
+  };
+
+  syncNormField('normalizedFullName', norm.normalizedFullName);
+  syncNormField('normalizedEmail', norm.normalizedEmail);
+  syncNormField('normalizedSecondaryEmail', norm.normalizedSecondaryEmail);
+  syncNormField('normalizedLinkedinUrl', norm.normalizedLinkedinUrl);
+  syncNormField('normalizedPhone', norm.normalizedPhone);
+  syncNormField('normalizedAlternatePhone', norm.normalizedAlternatePhone);
+
+  const overrideReason = params.duplicateOverrideReason
+    ? sanitizeText(params.duplicateOverrideReason, SCHEMA_LIMITS.MAX_DUPLICATE_REASON)
+    : '';
+  if (overrideReason) {
+    setFields.duplicateOverrideReason = overrideReason;
+  } else if (raw !== null && Object.prototype.hasOwnProperty.call(raw, 'duplicateOverrideReason')) {
+    const rawReason = raw.duplicateOverrideReason;
+    if (rawReason === null || rawReason === '') {
+      deleteKeySet.add('duplicateOverrideReason');
+    } else if (
+      typeof rawReason === 'string' &&
+      rawReason.length > SCHEMA_LIMITS.MAX_DUPLICATE_REASON
+    ) {
+      setFields.duplicateOverrideReason = sanitizeText(
+        rawReason,
+        SCHEMA_LIMITS.MAX_DUPLICATE_REASON
+      );
+    }
+  }
+
+  // Clean stray or invalid archival metadata
+  if (raw !== null) {
+    if (effectiveStatus === 'Active') {
+      if (Object.prototype.hasOwnProperty.call(raw, 'archivedAt')) {
+        deleteKeySet.add('archivedAt');
+      }
+      if (Object.prototype.hasOwnProperty.call(raw, 'archivedBy')) {
+        deleteKeySet.add('archivedBy');
+      }
+    } else if (effectiveStatus === 'Archived' && params.actor.role === 'Administrator') {
+      if (
+        Object.prototype.hasOwnProperty.call(raw, 'archivedAt') &&
+        !ts.isTimestamp(raw.archivedAt)
+      ) {
+        const parsedArchivedAt = parseLegacyTimestamp(raw.archivedAt, ts);
+        if (parsedArchivedAt) {
+          setFields.archivedAt = parsedArchivedAt;
+        } else {
+          deleteKeySet.add('archivedAt');
+        }
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(raw, 'archivedBy') &&
+        (typeof raw.archivedBy !== 'string' || !SCHEMA_LIMITS.ID_REGEX.test(raw.archivedBy))
+      ) {
+        deleteKeySet.add('archivedBy');
+      }
+    }
+  }
+
+  return { setFields, deleteKeys: Array.from(deleteKeySet) };
 }

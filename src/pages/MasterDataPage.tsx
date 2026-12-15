@@ -304,14 +304,16 @@ export const MasterDataPage: React.FC<MasterDataPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <button
-            type="button"
-            onClick={handleOpenAudit}
-            className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md"
-          >
-            <History className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>Audit History</span>
-          </button>
+          {(canManage || mode === 'demo') && (
+            <button
+              type="button"
+              onClick={handleOpenAudit}
+              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md"
+            >
+              <History className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              <span>Audit History</span>
+            </button>
+          )}
 
           {mode === 'live' && canManage && (
             <button

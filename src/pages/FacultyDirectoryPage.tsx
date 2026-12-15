@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ChevronLeft,
@@ -62,6 +62,7 @@ export interface FacultyDirectoryPageProps {
   hasMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => Promise<void>;
+  onEnsureAllLoaded?: () => Promise<void>;
   onRetry: () => void;
   selectedFacultyId: string | null;
   onSelectFaculty: (facultyId: string | null) => void;
@@ -72,11 +73,15 @@ export interface FacultyDirectoryPageProps {
   ) => Promise<FacultyRecord>;
   onUpdateFaculty: (
     existing: FacultyRecord,
-    input: FacultyFormInput
+    input: FacultyFormInput,
+    duplicateOverrideReason?: string
   ) => Promise<FacultyRecord>;
   onArchiveFaculty: (faculty: FacultyRecord) => Promise<FacultyRecord>;
   onRestoreFaculty: (faculty: FacultyRecord) => Promise<FacultyRecord>;
-  onCheckDuplicates: (input: FacultyFormInput) => Promise<FacultyDuplicateMatch[]>;
+  onCheckDuplicates: (
+    input: FacultyFormInput,
+    excludeFacultyId?: string
+  ) => Promise<FacultyDuplicateMatch[]>;
   onTaxonomiesChanged: (next: FacultyTaxonomyOption[]) => void;
   onOpenMasterDataConsole?: () => void;
 }
@@ -140,6 +145,7 @@ export const FacultyDirectoryPage: React.FC<FacultyDirectoryPageProps> = ({
   hasMore,
   loadingMore,
   onLoadMore,
+  onEnsureAllLoaded,
   onRetry,
   selectedFacultyId,
   onSelectFaculty,
@@ -263,6 +269,16 @@ export const FacultyDirectoryPage: React.FC<FacultyDirectoryPageProps> = ({
     [filters]
   );
 
+  useEffect(() => {
+    if (mode !== 'live' || !hasMore || !hasActiveFilters || loading || loadingMore || !onEnsureAllLoaded) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void onEnsureAllLoaded();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [mode, hasMore, hasActiveFilters, loading, loadingMore, onEnsureAllLoaded]);
+
   const updateFilter = <K extends keyof FacultyFilterState>(
     key: K,
     val: FacultyFilterState[K]
@@ -307,7 +323,7 @@ export const FacultyDirectoryPage: React.FC<FacultyDirectoryPageProps> = ({
     duplicateOverrideReason?: string
   ) => {
     if (editingFaculty) {
-      const updated = await onUpdateFaculty(editingFaculty, input);
+      const updated = await onUpdateFaculty(editingFaculty, input, duplicateOverrideReason);
       pushToast(
         'Profile updated',
         `${updated.fullName} (${updated.referenceCode}) saved.`,

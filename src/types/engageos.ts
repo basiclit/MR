@@ -732,9 +732,12 @@ export interface FacultyRecord extends AuditMetadata {
   // Normalized Query & Duplicate Indexing Fields
   normalizedFullName?: string;
   normalizedEmail?: string;
+  normalizedSecondaryEmail?: string;
   normalizedLinkedinUrl?: string;
   normalizedPhone?: string;
+  normalizedAlternatePhone?: string;
   searchTokens: string[];
+  schemaVersion?: number;
 }
 
 export interface FacultyFormInput {

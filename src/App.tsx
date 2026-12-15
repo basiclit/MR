@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   AppRouteId,
@@ -156,6 +156,7 @@ function EngageOSAppShell() {
     useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [liveFacultyHasMore, setLiveFacultyHasMore] = useState(false);
   const [liveFacultyLoadingMore, setLiveFacultyLoadingMore] = useState(false);
+  const loadingAllLiveFacultyRef = useRef(false);
 
   // Live mode Centralized Master Data state (Cloud Firestore)
   const [liveMasterData, setLiveMasterData] = useState<MasterDataDataset>(() =>
@@ -231,6 +232,15 @@ function EngageOSAppShell() {
       setLiveMasterData(createEmptyMasterDataDataset());
       setLiveMasterDataError(null);
       setLiveMasterAuditLogs([]);
+      loadingAllLiveFacultyRef.current = false;
+      if (isLive) {
+        setSelectedFacultyId(null);
+        setSelectedEngagementId(null);
+        setQuickCreateOpen(false);
+        setEngagementsStatusFilter('All');
+        setFilters(DEFAULT_FILTERS);
+        setActiveRoute('overview');
+      }
     }
   }, [
     isLive,
@@ -267,6 +277,53 @@ function EngageOSAppShell() {
       setLiveFacultyLoadingMore(false);
     }
   }, [isLive, workspace.currentUserProfile, liveFacultyCursor, liveFacultyLoadingMore, pushToast]);
+
+  const handleEnsureAllLiveFacultyLoaded = useCallback(async () => {
+    if (
+      !isLive ||
+      !workspace.currentUserProfile ||
+      !liveFacultyHasMore ||
+      !liveFacultyCursor ||
+      loadingAllLiveFacultyRef.current
+    ) {
+      return;
+    }
+    loadingAllLiveFacultyRef.current = true;
+    setLiveFacultyLoadingMore(true);
+    try {
+      let cursor: QueryDocumentSnapshot<DocumentData> | null = liveFacultyCursor;
+      let hasMore = true;
+      let safetyBatches = 0;
+      const orgId = workspace.currentUserProfile.organizationId;
+
+      while (hasMore && cursor && safetyBatches < 20) {
+        safetyBatches += 1;
+        const pageRes = await fetchFacultyDirectoryBatch({
+          organizationId: orgId,
+          pageSize: 100,
+          cursor,
+        });
+        setLiveFaculty((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          const merged = [...prev];
+          for (const r of pageRes.records) {
+            if (!seen.has(r.id)) merged.push(r);
+          }
+          return merged;
+        });
+        cursor = pageRes.lastCursor;
+        hasMore = pageRes.hasMore;
+      }
+
+      setLiveFacultyCursor(cursor);
+      setLiveFacultyHasMore(hasMore);
+    } catch (err) {
+      pushToast('Could not complete full directory search load', formatUserFriendlyError(err), 'error');
+    } finally {
+      loadingAllLiveFacultyRef.current = false;
+      setLiveFacultyLoadingMore(false);
+    }
+  }, [isLive, workspace.currentUserProfile, liveFacultyHasMore, liveFacultyCursor, pushToast]);
 
   // Strict Demo vs Live separation: Live Mode uses zero fictional DEMO_* records
   const activeEngagements = isLive ? [] : demoEngagements;
@@ -447,15 +504,19 @@ function EngageOSAppShell() {
     }
   };
 
-  const handleCheckFacultyDuplicates = async (input: FacultyFormInput) => {
+  const handleCheckFacultyDuplicates = async (
+    input: FacultyFormInput,
+    excludeFacultyId?: string
+  ) => {
     if (isLive && liveProfile) {
       return findPotentialDuplicatesInFirestore({
         organizationId: liveProfile.organizationId,
         input,
         loadedRecords: liveFaculty,
+        excludeFacultyId,
       });
     }
-    return detectPotentialDuplicates(input, demoFacultyRecords);
+    return detectPotentialDuplicates(input, demoFacultyRecords, excludeFacultyId);
   };
 
   const handleCreateFaculty = async (
@@ -513,11 +574,15 @@ function EngageOSAppShell() {
       duplicateOverrideReason: duplicateOverrideReason || undefined,
       normalizedFullName: normalizeFacultyName(clean.fullName),
       normalizedEmail: clean.email ? normalizeEmail(clean.email) : undefined,
+      normalizedSecondaryEmail: clean.secondaryEmail ? normalizeEmail(clean.secondaryEmail) : undefined,
       normalizedLinkedinUrl: clean.linkedinUrl
         ? normalizeLinkedinUrl(clean.linkedinUrl)
         : undefined,
       normalizedPhone:
         normalizePhoneForComparison(clean.phoneCountryCode, clean.phoneNumber) || undefined,
+      normalizedAlternatePhone:
+        normalizePhoneForComparison(clean.alternatePhoneCountryCode, clean.alternatePhoneNumber) ||
+        undefined,
       searchTokens: buildFacultySearchTokens(
         {
           referenceCode,
@@ -526,6 +591,7 @@ function EngageOSAppShell() {
           websiteCompany: clean.websiteCompany,
           currentDesignation: clean.currentDesignation,
           email: clean.email,
+          secondaryEmail: clean.secondaryEmail,
           country: clean.country,
           city: clean.city,
           state: clean.state,
@@ -560,7 +626,8 @@ function EngageOSAppShell() {
 
   const handleUpdateFaculty = async (
     existing: FacultyRecord,
-    input: FacultyFormInput
+    input: FacultyFormInput,
+    duplicateOverrideReason?: string
   ): Promise<FacultyRecord> => {
     if (isLive && liveProfile) {
       const updated = await updateLiveFacultyProfile({
@@ -568,6 +635,7 @@ function EngageOSAppShell() {
         existing,
         input,
         taxonomies: liveTaxonomies,
+        duplicateOverrideReason,
       });
       setLiveFaculty((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       return updated;
@@ -604,13 +672,18 @@ function EngageOSAppShell() {
       specialityIds: clean.specialityIds,
       leadSourceId: clean.leadSourceId || undefined,
       notes: clean.notes || undefined,
+      duplicateOverrideReason: duplicateOverrideReason || existing.duplicateOverrideReason,
       normalizedFullName: normalizeFacultyName(clean.fullName),
       normalizedEmail: clean.email ? normalizeEmail(clean.email) : undefined,
+      normalizedSecondaryEmail: clean.secondaryEmail ? normalizeEmail(clean.secondaryEmail) : undefined,
       normalizedLinkedinUrl: clean.linkedinUrl
         ? normalizeLinkedinUrl(clean.linkedinUrl)
         : undefined,
       normalizedPhone:
         normalizePhoneForComparison(clean.phoneCountryCode, clean.phoneNumber) || undefined,
+      normalizedAlternatePhone:
+        normalizePhoneForComparison(clean.alternatePhoneCountryCode, clean.alternatePhoneNumber) ||
+        undefined,
       searchTokens: buildFacultySearchTokens(
         {
           referenceCode: existing.referenceCode,
@@ -619,6 +692,7 @@ function EngageOSAppShell() {
           websiteCompany: clean.websiteCompany,
           currentDesignation: clean.currentDesignation,
           email: clean.email,
+          secondaryEmail: clean.secondaryEmail,
           country: clean.country,
           city: clean.city,
           state: clean.state,
@@ -637,10 +711,12 @@ function EngageOSAppShell() {
         organizationId: 'demo-org',
         entityType: 'Faculty',
         entityId: updated.id,
-        action: 'UPDATE',
+        action: duplicateOverrideReason ? 'DUPLICATE_OVERRIDE' : 'UPDATE',
         actorUserId: currentUser.id,
         timestamp: nowIso,
-        summary: `Updated faculty profile ${updated.referenceCode} (${updated.fullName}).`,
+        summary: duplicateOverrideReason
+          ? `Saved updates to ${updated.referenceCode} (${updated.fullName}) despite duplicate match: ${duplicateOverrideReason}`
+          : `Updated faculty profile ${updated.referenceCode} (${updated.fullName}).`,
       },
       ...prev,
     ]);
@@ -1783,6 +1859,7 @@ function EngageOSAppShell() {
               hasMore={isLive ? liveFacultyHasMore : false}
               loadingMore={isLive ? liveFacultyLoadingMore : false}
               onLoadMore={handleLoadMoreLiveFaculty}
+              onEnsureAllLoaded={handleEnsureAllLiveFacultyLoaded}
               onRetry={() => {
                 if (isLive && liveProfile) {
                   void loadLiveFacultyDirectory(liveProfile.organizationId);

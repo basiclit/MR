@@ -4,10 +4,12 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   canAccessRoute,
   canInviteOrManageUsers,
+  canManageMasterData,
   canManageOrganization,
   canManageTeams,
   canViewAuditScope,
   canViewEngagementRecord,
+  canViewMasterData,
   computeDateRangeFromPreset,
   isBootstrappedAdminEmail,
   normalizeEmail,
@@ -141,4 +143,14 @@ test('validation helpers enforce firebase-blueprint schema limits', () => {
   assert.equal(badTeam.valid, false);
   assert.ok(badTeam.errors.name);
   assert.ok(badTeam.errors.region);
+});
+
+test('Master Data governance restricts writes to active Administrators while allowing active member reads', () => {
+  assert.equal(canViewMasterData('Team Member', 'Active'), true);
+  assert.equal(canViewMasterData('Team Member', 'Disabled'), false);
+
+  assert.equal(canManageMasterData('Administrator', 'Active'), true);
+  assert.equal(canManageMasterData('Administrator', 'Disabled'), false);
+  assert.equal(canManageMasterData('Team Manager', 'Active'), false);
+  assert.equal(canManageMasterData('Team Member', 'Active'), false);
 });
