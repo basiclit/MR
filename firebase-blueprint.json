@@ -1,0 +1,560 @@
+{
+  "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Top-level educational institution tenant owning teams, users, master data, and engagements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "status": { "type": "string", "enum": ["Active", "Suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "name", "slug", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with role, organization membership, team bindings, and PII (owner/admin read only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "teamIds": { "type": "array", "description": "Bounded list of assigned team IDs (max 20)." },
+        "primaryTeamId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["Administrator", "Team Manager", "Team Member"] },
+        "accountStatus": { "type": "string", "enum": ["Active", "Disabled"] },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "organizationId", "teamIds", "role", "accountStatus", "createdAt", "updatedAt", "lastLoginAt"]
+    },
+    "MemberDirectoryEntry": {
+      "title": "MemberDirectoryEntry",
+      "description": "Non-PII organizational member directory projection for team assignment and manager visibility.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "teamIds": { "type": "array", "description": "Bounded list of assigned team IDs (max 20)." },
+        "primaryTeamId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["Administrator", "Team Manager", "Team Member"] },
+        "accountStatus": { "type": "string", "enum": ["Active", "Disabled"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "organizationId", "teamIds", "role", "accountStatus", "updatedAt"]
+    },
+    "AuthorizedEmailInvite": {
+      "title": "AuthorizedEmailInvite",
+      "description": "Explicit administrator authorization record required before a Google account can join an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "teamIds": { "type": "array", "description": "Assigned team IDs for onboarding (max 20)." },
+        "primaryTeamId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["Administrator", "Team Manager", "Team Member"] },
+        "status": { "type": "string", "enum": ["Pending", "Claimed", "Revoked"] },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "email", "fullName", "organizationId", "teamIds", "role", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Explicit trusted marker document indicating Administrator role eligibility.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["uid", "organizationId", "grantedAt", "grantedBy"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Operational team within an organization with manager and member assignments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "managerId": { "type": "string", "maxLength": 128 },
+        "memberIds": { "type": "array", "description": "Bounded list of team member UIDs (max 50)." },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "name", "region", "organizationId", "memberIds", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and operational audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "ARCHIVE", "RESTORE", "DUPLICATE_OVERRIDE", "ASSIGNMENT_CHANGE", "STATUS_CHANGE", "FINANCE_CHANGE", "ROLE_CHANGE", "RELATIONSHIP_CHANGE", "STARTER_CONFIG", "IMPORT", "EXPORT", "AUTH_EVENT"] },
+        "actorUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "previousSummary": { "type": "string", "maxLength": 300 },
+        "updatedSummary": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "organizationId", "entityType", "entityId", "action", "actorUserId", "timestamp", "summary"]
+    },
+    "FacultyTaxonomyOption": {
+      "title": "FacultyTaxonomyOption",
+      "description": "Configurable organization-scoped master taxonomy options for faculty Salutation, Industry, Tier, Master Type, Focus Area, Speciality, and Lead Source.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "category": { "type": "string", "enum": ["salutation", "industry", "tier", "facultyType", "focusArea", "speciality", "leadSource"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 240 },
+        "sortOrder": { "type": "number" },
+        "aliases": { "type": "array", "description": "Bounded Excel/import spelling aliases (max 15)." },
+        "parentOptionIds": { "type": "array", "description": "Optional parent taxonomy option IDs such as Focus Areas for a Speciality (max 15)." },
+        "normalizedLabel": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "category", "label", "sortOrder", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "FacultyRecord": {
+      "title": "FacultyRecord",
+      "description": "Master faculty, CXO, mentor, and expert profile reusable across unlimited engagements with full Excel workbook column fidelity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "referenceCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "salutation": { "type": "string", "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 512 },
+        "biography": { "type": "string", "maxLength": 4000 },
+        "currentDesignation": { "type": "string", "maxLength": 160 },
+        "currentCompany": { "type": "string", "maxLength": 160 },
+        "websiteDesignation": { "type": "string", "maxLength": 160 },
+        "websiteCompany": { "type": "string", "maxLength": 160 },
+        "linkedinUrl": { "type": "string", "maxLength": 512 },
+        "industryId": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "secondaryEmail": { "type": "string", "maxLength": 254 },
+        "phoneCountryCode": { "type": "string", "maxLength": 16 },
+        "phoneNumber": { "type": "string", "maxLength": 32 },
+        "alternatePhoneCountryCode": { "type": "string", "maxLength": 16 },
+        "alternatePhoneNumber": { "type": "string", "maxLength": 32 },
+        "individualLocation": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 120 },
+        "state": { "type": "string", "maxLength": 120 },
+        "country": { "type": "string", "maxLength": 120 },
+        "tierId": { "type": "string", "maxLength": 128 },
+        "facultyTypeId": { "type": "string", "maxLength": 128 },
+        "focusAreaIds": { "type": "array", "description": "Bounded list of focus area option IDs or historical labels (max 25)." },
+        "specialityIds": { "type": "array", "description": "Bounded list of speciality option IDs or historical labels (max 25)." },
+        "leadSourceId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["Active", "Archived"] },
+        "engagementCount": { "type": "number" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "duplicateOverrideReason": { "type": "string", "maxLength": 500 },
+        "importBatchId": { "type": "string", "maxLength": 128 },
+        "sourceRecordRef": { "type": "string", "maxLength": 256 },
+        "sourceWorksheet": { "type": "string", "maxLength": 128 },
+        "normalizedFullName": { "type": "string", "maxLength": 160 },
+        "normalizedEmail": { "type": "string", "maxLength": 254 },
+        "normalizedLinkedinUrl": { "type": "string", "maxLength": 512 },
+        "normalizedPhone": { "type": "string", "maxLength": 40 },
+        "searchTokens": { "type": "array", "description": "Bounded normalized tokens for directory search (max 40)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "referenceCode", "fullName", "status", "focusAreaIds", "specialityIds", "engagementCount", "searchTokens", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "EngagementRecord": {
+      "title": "EngagementRecord",
+      "description": "Extensible engagement record supporting team/owner reporting, independent statuses, and Excel migration metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "referenceCode": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "facultyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "programId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cohortId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "termId": { "type": "string", "maxLength": 128 },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "originalCreatorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "engagementType": { "type": "string", "enum": ["Commercial", "Pro bono"] },
+        "engagementStatus": { "type": "string", "enum": ["Open", "Work In Progress", "Confirmed Upcoming", "In Execution", "Completed", "On Hold", "Cancelled"] },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "AED", "SGD", "INR"] },
+        "agreedHonorarium": { "type": "number" },
+        "importBatchId": { "type": "string", "maxLength": 128 },
+        "sourceRecordRef": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "referenceCode", "title", "facultyId", "programId", "cohortId", "teamId", "ownerUserId", "originalCreatorId", "engagementType", "engagementStatus", "currency", "agreedHonorarium", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "SessionRecord": {
+      "title": "SessionRecord",
+      "description": "Extensible scheduled session tied to an engagement, team, and coordinator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "engagementId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "scheduledDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Scheduled", "Confirmation Pending", "Confirmed", "Completed", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "engagementId", "teamId", "ownerUserId", "topic", "scheduledDate", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "AcademicStructureRecord": {
+      "title": "AcademicStructureRecord",
+      "description": "Configurable Academic Structure entity, program, cohort, or term supporting flexible hierarchy, codes, dates, aliases, and soft archival.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "code": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 400 },
+        "country": { "type": "string", "maxLength": 120 },
+        "defaultCurrency": { "type": "string", "maxLength": 12 },
+        "entityIds": { "type": "array", "description": "Bounded associated entity IDs for multi-entity programs (max 20)." },
+        "primaryEntityId": { "type": "string", "maxLength": 128 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "programId": { "type": "string", "maxLength": 128 },
+        "cohortIds": { "type": "array", "description": "Bounded associated cohort IDs for shared terms (max 30)." },
+        "primaryCohortId": { "type": "string", "maxLength": 128 },
+        "locationId": { "type": "string", "maxLength": 128 },
+        "locationLabel": { "type": "string", "maxLength": 160 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "sortOrder": { "type": "number" },
+        "aliases": { "type": "array", "description": "Bounded Excel/import spelling aliases (max 15)." },
+        "normalizedName": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "name", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "MasterEngagementOption": {
+      "title": "MasterEngagementOption",
+      "description": "Configurable engagement reference data (types, categories, session formats, delivery modes, lead sources, partner orgs, task categories).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "category": { "type": "string", "enum": ["engagementType", "engagementCategory", "sessionFormat", "deliveryMode", "engagementLeadSource", "partnerOrganization", "taskCategory"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "code": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 300 },
+        "country": { "type": "string", "maxLength": 120 },
+        "systemCode": { "type": "string", "maxLength": 64 },
+        "isSystem": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "aliases": { "type": "array", "description": "Bounded Excel/import spelling aliases (max 15)." },
+        "normalizedLabel": { "type": "string", "maxLength": 140 },
+        "active": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "category", "label", "isSystem", "sortOrder", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "MasterLocationRecord": {
+      "title": "MasterLocationRecord",
+      "description": "Institutional campuses, executive hubs, and event/session delivery venues with country ISO codes and IANA time zones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 64 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 8 },
+        "state": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "timeZone": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "locationType": { "type": "string", "enum": ["Campus", "Executive Hub", "Partner Venue", "Virtual Hub"] },
+        "description": { "type": "string", "maxLength": 300 },
+        "sortOrder": { "type": "number" },
+        "aliases": { "type": "array", "description": "Bounded Excel/import spelling aliases (max 15)." },
+        "normalizedName": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "name", "country", "countryCode", "timeZone", "sortOrder", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "MasterFinanceConfigRecord": {
+      "title": "MasterFinanceConfigRecord",
+      "description": "Reference-only finance settings: supported ISO currencies, payment terms, expense categories, payment methods, document categories, and entity defaults.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "category": { "type": "string", "enum": ["currency", "paymentTerm", "expenseCategory", "paymentMethod", "financialDocCategory", "entityFinanceDefault"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "code": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 300 },
+        "symbol": { "type": "string", "maxLength": 12 },
+        "decimalPlaces": { "type": "number" },
+        "operatingRegion": { "type": "string", "maxLength": 120 },
+        "isDefault": { "type": "boolean" },
+        "systemRuleType": { "type": "string", "enum": ["UPON_RECEIPT", "NET_DAYS", "MILESTONE_BASED", "CUSTOM"] },
+        "daysOffset": { "type": "number" },
+        "triggerEvent": { "type": "string", "enum": ["AFTER_INVOICE_RECEIPT", "AFTER_SESSION_COMPLETION", "ON_LOE_SIGNATURE", "UPON_RECEIPT"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "defaultCurrencyCode": { "type": "string", "maxLength": 12 },
+        "defaultPaymentTermId": { "type": "string", "maxLength": 128 },
+        "sortOrder": { "type": "number" },
+        "aliases": { "type": "array", "description": "Bounded Excel/import spelling aliases (max 15)." },
+        "normalizedKey": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "category", "label", "sortOrder", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "MasterWorkflowStatusRecord": {
+      "title": "MasterWorkflowStatusRecord",
+      "description": "Independent workflow status configuration across Lead Stage, Engagement, Session, Contract/LOE, Invoice, Payment, Feedback, and Task lifecycles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "group": { "type": "string", "enum": ["leadStage", "engagementStatus", "sessionStatus", "contractStatus", "invoiceStatus", "paymentStatus", "feedbackStatus", "taskStatus"] },
+        "systemCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "sortOrder": { "type": "number" },
+        "colorToken": { "type": "string", "enum": ["neutral", "info", "success", "warning", "danger"] },
+        "isSystem": { "type": "boolean" },
+        "isTerminal": { "type": "boolean" },
+        "aliases": { "type": "array", "description": "Bounded Excel/import spelling aliases (max 15)." },
+        "normalizedLabel": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "group", "systemCode", "label", "sortOrder", "colorToken", "isSystem", "isTerminal", "active", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    },
+    "MasterDataUniquenessLock": {
+      "title": "MasterDataUniquenessLock",
+      "description": "Deterministic transactional uniqueness guard preventing concurrent duplicate Master Data names or codes within an organizational scope.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "domain": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "scopeKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "normalizedKey": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "ownerDocId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "domain", "scopeKey", "normalizedKey", "ownerDocId", "active", "updatedAt", "updatedBy"]
+    },
+    "OperationalExtensionRecord": {
+      "title": "OperationalExtensionRecord",
+      "description": "Extensible schema placeholder for future Phase 2B+ finance, payment, reimbursement, contract, communication, feedback, task, and import history collections.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "engagementId": { "type": "string", "maxLength": 128 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "ownerUserId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 64 },
+        "importBatchId": { "type": "string", "maxLength": 128 },
+        "sourceRecordRef": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "organizationId", "status", "createdAt", "updatedAt", "createdBy", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Tenant organization definitions."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted administrator marker documents checked by Firestore security rules."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles containing PII (email) and authoritative RBAC fields."
+    },
+    "/memberDirectory/{uid}": {
+      "schema": { "$ref": "#/entities/MemberDirectoryEntry" },
+      "description": "Non-PII directory projection for active organization members."
+    },
+    "/authorizedEmails/{inviteId}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmailInvite" },
+      "description": "Administrator-issued email invitations controlling organization access."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Teams within an organization with assigned manager and member UID lists."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit trail."
+    },
+    "/entities/{entityId}": {
+      "schema": { "$ref": "#/entities/AcademicStructureRecord" },
+      "description": "Legal entities / campuses within an organization."
+    },
+    "/programs/{programId}": {
+      "schema": { "$ref": "#/entities/AcademicStructureRecord" },
+      "description": "Academic programs within an organization."
+    },
+    "/cohorts/{cohortId}": {
+      "schema": { "$ref": "#/entities/AcademicStructureRecord" },
+      "description": "Program cohorts within an organization."
+    },
+    "/terms/{termId}": {
+      "schema": { "$ref": "#/entities/AcademicStructureRecord" },
+      "description": "Academic terms within a cohort or shared across cohorts."
+    },
+    "/faculty/{facultyId}": {
+      "schema": { "$ref": "#/entities/FacultyRecord" },
+      "description": "Permanent master faculty, CXO, and mentor profiles scoped to an organization."
+    },
+    "/facultyTaxonomies/{optionId}": {
+      "schema": { "$ref": "#/entities/FacultyTaxonomyOption" },
+      "description": "Configurable faculty classification options (Salutation, Industry, Tier, Master Type, Focus Area, Speciality, Lead Source)."
+    },
+    "/masterEngagementOptions/{optionId}": {
+      "schema": { "$ref": "#/entities/MasterEngagementOption" },
+      "description": "Configurable engagement reference options (Engagement Type, Category, Session Format, Delivery Mode, Lead Source, Partner Org, Task Category)."
+    },
+    "/masterLocations/{locationId}": {
+      "schema": { "$ref": "#/entities/MasterLocationRecord" },
+      "description": "Institutional campuses, executive hubs, and event/session venues."
+    },
+    "/masterFinanceConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/MasterFinanceConfigRecord" },
+      "description": "Reference-only finance settings (Currencies, Payment Terms, Expense Categories, Payment Methods, Document Categories, Entity Defaults)."
+    },
+    "/masterWorkflowStatuses/{statusId}": {
+      "schema": { "$ref": "#/entities/MasterWorkflowStatusRecord" },
+      "description": "Independent workflow lifecycle status options across Engagement, Session, Contract, Invoice, Payment, Feedback, and Task groups."
+    },
+    "/masterDataLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/MasterDataUniquenessLock" },
+      "description": "Transactional normalized uniqueness guard records for Master Data categories."
+    },
+    "/engagements/{engagementId}": {
+      "schema": { "$ref": "#/entities/EngagementRecord" },
+      "description": "Core engagement records linked to faculty, team, owner, program, cohort, and term."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/SessionRecord" },
+      "description": "Individual sessions belonging to engagements."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Operational follow-up tasks linked to engagements and assignees."
+    },
+    "/financeRecords/{financeId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Multi-currency financial records linked to engagements."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Settlement payment records."
+    },
+    "/reimbursements/{reimbursementId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Expense reimbursement records."
+    },
+    "/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Contracts and Letters of Engagement (LOE)."
+    },
+    "/communications/{communicationId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Email and calendar communication logs."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Post-session feedback records."
+    },
+    "/importHistory/{importId}": {
+      "schema": { "$ref": "#/entities/OperationalExtensionRecord" },
+      "description": "Excel/CSV import batch logs and source metadata."
+    }
+  }
+}

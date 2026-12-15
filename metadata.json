@@ -1,0 +1,6 @@
+{
+  "name": "EngageOS",
+  "description": "End-to-end Faculty, Mentor, and CXO Engagement Management System for international educational institutions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
